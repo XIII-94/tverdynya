@@ -140,10 +140,11 @@ body, html {
 
   <!-- ГЛАВНОЕ МЕНЮ -->
   <div id="main-menu-overlay" class="fixed inset-0 bg-gradient-to-b from-black/75 via-black/45 to-black/80 backdrop-blur-[2px] z-40 flex items-center justify-center p-4">
-    <div class="panel-glass rounded-3xl max-w-md w-full p-6 text-center border-amber-500/50 shadow-2xl">
+    <div class="panel-glass rounded-3xl max-w-md w-full p-6 text-center border-amber-500/50 shadow-2xl relative">
+      <button id="btn-lang-menu" class="btn-slavic absolute top-4 right-4 rounded-lg px-2.5 py-1 text-[11px] font-bold text-amber-200 cursor-pointer" title="Switch language / Сменить язык">🌐 RU</button>
       <div class="text-[11px] uppercase tracking-[0.28em] text-amber-400 font-bold mb-1">3D RTS + Bannerlord FPS</div>
-      <h1 class="font-epic text-3xl sm:text-4xl font-extrabold text-amber-100 tracking-wide drop-shadow mb-1">ТВЕРДЫНЯ</h1>
-      <div class="text-xs text-amber-300/90 font-semibold uppercase tracking-[0.2em] mb-5">Осада Орды</div>
+      <h1 id="menu-title-h1" class="font-epic text-3xl sm:text-4xl font-extrabold text-amber-100 tracking-wide drop-shadow mb-1">ТВЕРДЫНЯ</h1>
+      <div id="menu-subtitle" class="text-xs text-amber-300/90 font-semibold uppercase tracking-[0.2em] mb-5">Осада Орды</div>
 
       <div class="space-y-3 text-left mb-5">
         <div>
@@ -708,9 +709,13 @@ body, html {
         <button id="btn-close-settings" class="btn-slavic rounded-lg px-2.5 py-1 text-xs font-bold text-stone-300 cursor-pointer">✕</button>
       </div>
       <div class="space-y-4 mb-5">
+        <div class="flex items-center justify-between bg-black/45 rounded-xl px-3 py-2 border border-stone-800">
+          <span id="opt-lang-label" class="text-xs text-stone-300">Язык / Language</span>
+          <button id="btn-lang-settings" class="btn-slavic rounded-lg px-3 py-1 text-xs font-bold text-amber-200 cursor-pointer">🌐 Русский</button>
+        </div>
         <div>
           <div class="flex justify-between text-xs mb-1">
-            <span class="text-stone-300">Чувствительность мыши (FPS)</span>
+            <span id="opt-sens-label" class="text-stone-300">Чувствительность мыши (FPS)</span>
             <span id="opt-mouse-sens-val" class="font-bold text-amber-300">1.0x</span>
           </div>
           <input id="opt-mouse-sens" type="range" min="0.4" max="2.4" step="0.1" value="1.0" class="w-full accent-amber-400 cursor-pointer">
@@ -831,6 +836,221 @@ const sfx = new SoundFX();
 // =========================================================================
 // КОНСТАНТЫ, КОНФИГУРАЦИЯ И ГЛОБАЛЬНОЕ СОСТОЯНИЕ ИГРЫ
 // =========================================================================
+// =========================================================================
+// ЛОКАЛИЗАЦИЯ (RU / EN)
+// =========================================================================
+const LANG_STORAGE_KEY = 'tverdynya_lang_v1';
+let currentLang = (() => {
+  try {
+    const q = new URLSearchParams(window.location.search).get('lang');
+    if (q === 'en' || q === 'ru') return q;
+    const saved = window.localStorage ? window.localStorage.getItem(LANG_STORAGE_KEY) : null;
+    if (saved === 'en' || saved === 'ru') return saved;
+  } catch (e) {}
+  return 'ru';
+})();
+
+const I18N = {
+  ru: {
+    pageTitle: 'Твердыня: Осада Орды — 3D RTS + FPS',
+    titleMain: 'ТВЕРДЫНЯ',
+    subtitleMain: 'Осада Орды',
+    hudSub: 'Осада Орды • v2.6',
+    langBtnShort: '🌐 RU',
+    langBtnFull: '🌐 Русский',
+    menuNameLabel: 'Имя полководца:',
+    menuNamePh: 'Князь',
+    menuDiffLabel: 'Сложность:',
+    diffEasy: '🛡️ Ополчение (Легко)',
+    diffNorm: '⚔️ Рать (Обычная)',
+    diffHard: '💀 Хардкор (Сложно)',
+    menuWeatherLabel: 'Погода старта:',
+    w0: '🌅 Закат', w1: '☀️ Ясно', w2: '🌧️ Гроза', w3: '❄️ Снегопад', w4: '🌙 Ночь', w4Menu: '🌙 Ночная осада',
+    btnPlay: '⚔️ НАЧАТЬ ОБОРОНУ',
+    btnMenuCoop: '🌐 Кооператив (4 стены)',
+    btnMenuLb: '🏆 Таблица рекордов',
+    btnMenuHelp: '📜 Управление и советы полководцу',
+    helpHtml: `<div><b>RTS (Сверху):</b> ЛКМ — выделить бойца/отряд, ПКМ — позиция или вращение камеры, <b>Пробел</b> — пауза.</div>
+        <div><b>FPS (От 1-го лица):</b> <b>[F]</b> — вселиться в бойца, <b>[Tab]</b> — сменить бойца, <b>ЛКМ</b> — атака/лук, <b>ПКМ</b> — щит.</div>
+        <div><b>Взаимодействие [E]:</b> сбросить лестницу, открыть ворота, сесть за баллисту, пинок или Клич Воеводы.</div>`,
+    waveLbl: 'Волна Орды', enemiesLbl: 'Врагов', garrisonLbl: 'Гарнизон', keepLbl: 'Терем',
+    woodLbl: 'Дерево', stoneLbl: 'Камень', goldLbl: 'Слава',
+    btnFight: 'К бою!', modeFps: 'От 1-го лица [F]', modeRts: 'Вид сверху [F]',
+    coopBtn: 'Кооп', lbBtn: '🏆 Рекорды', radarLbl: 'Радар',
+    perimOk: 'Периметр цел', perimLow: 'Стена трещит', perimBreach: 'ПРОЛОМ!',
+    phasePause: 'Пауза', phaseAssault: 'Штурм!', phaseThreat: 'Угроза',
+    keepPanelTitle: 'Детинец (Постройки)',
+    smithy: '🔥 Кузница', armory: '🛡️ Бронная', eco: '🪓 Промыслы', med: '🌿 Лекарня',
+    lvl: 'Ур.', upgrade: 'Апгрейд', max: 'МАКС',
+    dmgDesc: 'Урон', hpShDesc: 'ХП/Щиты', fireTag: ' +Огонь', incomeDesc: 'Доход', healDesc: 'Лечение',
+    repairKeep: '🏰 Укрепить/ремонт Терема',
+    rtsHint: '💡 <b>ЛКМ:</b> отряд | <b>ПКМ:</b> позиция / камера | <b>[Пробел]:</b> пауза | <b>[F]:</b> 1-е лицо',
+    wallHpLbl: 'Прочность стены', openTower: 'Открытая башня',
+    wallTitles: ['Частокол', 'Деревянный сруб', 'Белокаменная'],
+    walls: { north: 'Северная стена', south: 'Южная стена', east: 'Восточная стена', west: 'Западная стена' },
+    wallsShort: { north: 'Северная', south: 'Южная', east: 'Восточная', west: 'Западная' },
+    towers: { nw: 'СЗ башня', ne: 'СВ башня', se: 'ЮВ башня', sw: 'ЮЗ башня' },
+    btnRepair: '🔨 Ремонт', btnWallUp: '🏰 Стена+', btnBallista: '🏹 Баллиста',
+    btnSpikes: '🪵 Колья', btnSortie: '🚪 Вылазка',
+    built: 'Построена', needWall2: 'Ур.2 стены', intact: 'Целы', ready: 'Готово!', noInf: 'Нет пехоты',
+    hireLbl: 'Нанять (Гарнизон:', btnRefill: '🔄 Доукомплектовать',
+    archer: '🏹 Лучник', swordsman: '⚔️ Ратник', spearman: '🔱 Копейщик', voivode: '👑 Воевода', inRanks: 'В строю',
+    ranks: ['Ополченец', 'Ратник', 'Витязь', 'Богатырь'],
+    orders: { HOLD: 'Держать строй', FIRE: 'Вольный бой', CHARGE: 'Натиск!' },
+    ordHoldShort: '🛡️ Строй', ordFireShort: '🏹 Огонь', ordChargeShort: '⚔️ Атака',
+    ordHoldFull: '🛡️ Держать строй', ordFireFull: '🏹 Вольный бой', ordChargeFull: '⚔️ Натиск на врага',
+    formLine: '═ Шеренга', formWedge: '▲ Клин', formWall: '🛡️ Стена',
+    unitHp: 'Здоровье:', unitDmg: 'Урон атаки:', unitSpd: 'Скорость атаки:', unitXp: 'Опыт (XP):', unitOrd: 'Приказ:',
+    possessSel: '👁️ Вселиться [F]', possessLead: '👁️ Вселиться в первого [F]',
+    rmbMoveHint: 'ПКМ по стене/двору — переместить',
+    squadTitle: 'Отряд под рукой', squadUnits: 'бойцов', squadOrderHint: 'Приказ отряду (или ПКМ на позицию):',
+    retreatKeep: '🏰 Отступить в Детинец',
+    fpsClickLock: 'Кликните по экрану для управления мышью',
+    fpsMoveHint: 'WASD — движение по стенам и двору | Пробел — прыжок | [F] — вид сверху',
+    fpsBowHint: '<b>ЛКМ (зажать):</b> Натянуть лук | <b>[E]:</b> Лестница / Ворота / Баллиста',
+    fpsMeleeHint: '<b>Мышь + ЛКМ:</b> Направленный удар | <b>ПКМ:</b> Щит / Парирование | <b>[E]:</b> Пинок / Ворота',
+    fpsLine2: '<b>[E]:</b> Пинок / Лестница / Ворота / Клич | <b>[4]:</b> За мной!',
+    fpsLine3: '<b>[1-3]:</b> Приказы | <b>[Tab]:</b> Сменить | <b>[F]:</b> Сверху | <b>[P]:</b> Меню',
+    fpsShield: '🛡️ Щит', fpsBow: '🏹 Лук',
+    prLadder: '[E] Опрокинуть осадную лестницу!', prGate: '[E] Открыть ворота',
+    prBallistaOn: '[ЛКМ] Выстрел из баллисты | [E] Покинуть баллисту', prBallistaSit: '[E] Сесть за стенную баллисту',
+    prCry: '[E] Боевой клич Воеводы!',
+    repChronicle: 'Летопись обороны', repTitle: 'Волна {w} отражена!',
+    repKills: 'Побеждено в волне', repHs: 'Критов в голову', repAlive: 'В строю сейчас',
+    repFallen: '🕯️ Потери гарнизона', repFallenCnt: '{n} павших',
+    repNoLoss: 'Без потерь! Все защитники устояли в строю.',
+    repLoot: 'Добыча и промыслы:', repMvp: 'Герой гарнизона:', repNoSurv: 'Нет выживших',
+    repNext: 'Следующая угроза:', repCont: 'Продолжить оборону',
+    goTitle: 'ТВЕРДЫНЯ ПАЛА', goDesc: 'Орда прорвала оборону детинца, но подвиг его защитников останется в летописях навсегда.',
+    goWaves: 'Отражено волн:', goKills: 'Повержено врагов:', goRank: 'Место в рейтинге:',
+    goSave: 'Записать', goLb: '🏆 Лидеры', goAgain: 'Оборонять снова',
+    lbTitle: '🏆 ТАБЛИЦА ЛИДЕРОВ', lbSubLocal: 'Локальный зал славы (готов к VK Play)',
+    lbSubSync: 'Синхронизация с рейтингом площадки активна',
+    lbSaveName: 'Сохранить имя', lbColName: 'Полководец', lbColWaves: 'Волны', lbColKills: 'Враги',
+    lbReset: 'Сбросить мои рекорды', lbClose: 'Закрыть', lbYou: 'ВЫ', lbSeed: '(Летопись)',
+    coopTitle: '🌐 КООПЕРАТИВ (4 СТЕНЫ)', coopOffline: 'Одиночная игра (офлайн)',
+    coopSideLbl: 'Ваша сторона обороны:', coopJoin: 'Войти', coopHost: 'Создать комнату',
+    coopLeave: 'Отключиться', coopSlotsLbl: 'Распределение по стенам:', coopFree: 'Свободно (ИИ)', coopYou: ' (Вы)',
+    setTitle: '⚙️ НАСТРОЙКИ И ПАУЗА', setSens: 'Чувствительность мыши (FPS)',
+    setTipsHtml: `<div><b>Парирование:</b> поднимите щит (ПКМ) прямо перед ударом врага (0.3с), чтобы оглушить его без потери ХП.</div>
+          <div><b>[4] За мной!:</b> ближайшие союзники последуют за вами в пролом или на вылазку.</div>`,
+    setResume: '▶ Продолжить оборону', setMenu: '🏠 В меню', setRestart: '🔄 Заново',
+    prevEnemies: 'врагов', prevRam: 'таран', prevRams: 'тарана', prevTower: 'осадная башня',
+    prevBoss: '💀 Военачальник', prevTreb: '☄️ требушеты', prevNight: '🌙 ночь',
+    ftHelmet: '🪖 ШЛЕМ СБИТ!', ftCrit: '🎯 КРИТ!', ftFlank: '🗡️ ФЛАНГ', ftShieldBroke: '💥 ЩИТ РАЗБИТ!',
+    ftParry: '⚡ ПАРИРОВАНИЕ!', ftFollow: '📣 ЗА МНОЙ!', ftGates: '🚪 ВОРОТА ОТКРЫТЫ!',
+    ftBreach: '💥 ПРОЛОМ', ftLadderUp: '🪜 ПОДНИМАЮТ ЛЕСТНИЦУ!', ftLadderSet: '🪜 ЛЕСТНИЦА ПРИСТАВЛЕНА!',
+    ftLadderDown: '💥 ЛЕСТНИЦА СБРОШЕНА!', ftNight: '🌙 НОЧНАЯ ОСАДА!', ftWaveClear: 'ВОЛНА ОТРАЖЕНА!',
+    ftSortie: '🚪 ВЫЛАЗКА ПЕХОТЫ', ftRefill: '🔄 Пополнение', ftKick: '🥾 ПИНОК!',
+    ftOrdHold: '🛡️ ПРИКАЗ: ДЕРЖАТЬ СТРОЙ!', ftOrdFire: '🏹 ПРИКАЗ: ВОЛЬНЫЙ БОЙ!', ftOrdCharge: '⚔️ ПРИКАЗ: НАТИСК!',
+    sec: 'с'
+  },
+  en: {
+    pageTitle: 'Stronghold: Horde Siege — 3D RTS + FPS',
+    titleMain: 'STRONGHOLD',
+    subtitleMain: 'Horde Siege',
+    hudSub: 'Horde Siege • v2.6',
+    langBtnShort: '🌐 EN',
+    langBtnFull: '🌐 English',
+    menuNameLabel: 'Commander Name:',
+    menuNamePh: 'Prince',
+    menuDiffLabel: 'Difficulty:',
+    diffEasy: '🛡️ Militia (Easy)',
+    diffNorm: '⚔️ Host (Normal)',
+    diffHard: '💀 Hardcore (Hard)',
+    menuWeatherLabel: 'Starting Weather:',
+    w0: '🌅 Sunset', w1: '☀️ Clear', w2: '🌧️ Storm', w3: '❄️ Snowfall', w4: '🌙 Night', w4Menu: '🌙 Night Siege',
+    btnPlay: '⚔️ START DEFENSE',
+    btnMenuCoop: '🌐 Co-op (4 Walls)',
+    btnMenuLb: '🏆 Leaderboard',
+    btnMenuHelp: '📜 Controls & Commander Tips',
+    helpHtml: `<div><b>RTS (Top-Down):</b> LMB — select unit/squad, RMB — move or rotate camera, <b>Space</b> — pause.</div>
+        <div><b>FPS (1st Person):</b> <b>[F]</b> — possess unit, <b>[Tab]</b> — switch unit, <b>LMB</b> — attack/bow, <b>RMB</b> — shield/parry.</div>
+        <div><b>Interact [E]:</b> kick ladder, open gate, man ballista, kick enemy, or Voivode War Cry.</div>`,
+    waveLbl: 'Horde Wave', enemiesLbl: 'Enemies', garrisonLbl: 'Garrison', keepLbl: 'Keep',
+    woodLbl: 'Wood', stoneLbl: 'Stone', goldLbl: 'Glory',
+    btnFight: 'Fight!', modeFps: '1st Person [F]', modeRts: 'Top View [F]',
+    coopBtn: 'Co-op', lbBtn: '🏆 Records', radarLbl: 'Radar',
+    perimOk: 'Perimeter OK', perimLow: 'Wall Under Fire', perimBreach: 'BREACH!',
+    phasePause: 'Paused', phaseAssault: 'Assault!', phaseThreat: 'Threat',
+    keepPanelTitle: 'Citadel (Buildings)',
+    smithy: '🔥 Smithy', armory: '🛡️ Armory', eco: '🪓 Crafts', med: '🌿 Infirmary',
+    lvl: 'Lv.', upgrade: 'Upgrade', max: 'MAX',
+    dmgDesc: 'DMG', hpShDesc: 'HP/Shield', fireTag: ' +Fire', incomeDesc: 'Income', healDesc: 'Heal',
+    repairKeep: '🏰 Reinforce / Repair Keep',
+    rtsHint: '💡 <b>LMB:</b> squad | <b>RMB:</b> move / camera | <b>[Space]:</b> pause | <b>[F]:</b> 1st person',
+    wallHpLbl: 'Wall Integrity', openTower: 'Corner Tower',
+    wallTitles: ['Palisade', 'Timber Fort', 'White Stone'],
+    walls: { north: 'North Wall', south: 'South Wall', east: 'East Wall', west: 'West Wall' },
+    wallsShort: { north: 'North', south: 'South', east: 'East', west: 'West' },
+    towers: { nw: 'NW Tower', ne: 'NE Tower', se: 'SE Tower', sw: 'SW Tower' },
+    btnRepair: '🔨 Repair', btnWallUp: '🏰 Wall+', btnBallista: '🏹 Ballista',
+    btnSpikes: '🪵 Spikes', btnSortie: '🚪 Sortie',
+    built: 'Built', needWall2: 'Wall Lv.2', intact: 'Intact', ready: 'Ready!', noInf: 'No infantry',
+    hireLbl: 'Hire (Garrison:', btnRefill: '🔄 Refill Garrison',
+    archer: '🏹 Archer', swordsman: '⚔️ Footman', spearman: '🔱 Spearman', voivode: '👑 Voivode', inRanks: 'Active',
+    ranks: ['Militia', 'Footman', 'Knight', 'Champion'],
+    orders: { HOLD: 'Hold Position', FIRE: 'Free Fire', CHARGE: 'Charge!' },
+    ordHoldShort: '🛡️ Hold', ordFireShort: '🏹 Fire', ordChargeShort: '⚔️ Charge',
+    ordHoldFull: '🛡️ Hold Position', ordFireFull: '🏹 Free Fire', ordChargeFull: '⚔️ Charge Enemy',
+    formLine: '═ Line', formWedge: '▲ Wedge', formWall: '🛡️ Wall',
+    unitHp: 'Health:', unitDmg: 'Attack DMG:', unitSpd: 'Attack Speed:', unitXp: 'XP:', unitOrd: 'Order:',
+    possessSel: '👁️ Possess [F]', possessLead: '👁️ Possess Leader [F]',
+    rmbMoveHint: 'RMB on wall/yard — move unit',
+    squadTitle: 'Selected Squad', squadUnits: 'units', squadOrderHint: 'Squad order (or RMB to move):',
+    retreatKeep: '🏰 Retreat to Keep',
+    fpsClickLock: 'Click screen to lock mouse control',
+    fpsMoveHint: 'WASD — move on walls & yard | Space — jump | [F] — top view',
+    fpsBowHint: '<b>LMB (hold):</b> Draw bow | <b>[E]:</b> Ladder / Gate / Ballista',
+    fpsMeleeHint: '<b>Mouse + LMB:</b> Directional strike | <b>RMB:</b> Shield / Parry | <b>[E]:</b> Kick / Gate',
+    fpsLine2: '<b>[E]:</b> Kick / Ladder / Gate / War Cry | <b>[4]:</b> Follow Me!',
+    fpsLine3: '<b>[1-3]:</b> Orders | <b>[Tab]:</b> Switch | <b>[F]:</b> Top View | <b>[P]:</b> Menu',
+    fpsShield: '🛡️ Shield', fpsBow: '🏹 Bow',
+    prLadder: '[E] Knock down siege ladder!', prGate: '[E] Open gate',
+    prBallistaOn: '[LMB] Fire ballista | [E] Leave ballista', prBallistaSit: '[E] Man wall ballista',
+    prCry: '[E] Voivode War Cry!',
+    repChronicle: 'Defense Chronicle', repTitle: 'Wave {w} Repelled!',
+    repKills: 'Wave Kills', repHs: 'Headshots', repAlive: 'Still Standing',
+    repFallen: '🕯️ Garrison Losses', repFallenCnt: '{n} fallen',
+    repNoLoss: 'No casualties! Every defender held the line.',
+    repLoot: 'Loot & Crafts:', repMvp: 'Garrison Hero:', repNoSurv: 'No survivors',
+    repNext: 'Next Threat:', repCont: 'Continue Defense',
+    goTitle: 'STRONGHOLD HAS FALLEN', goDesc: 'The Horde breached the inner keep, but the valor of its defenders will echo in the chronicles forever.',
+    goWaves: 'Waves Repelled:', goKills: 'Enemies Slain:', goRank: 'Leaderboard Rank:',
+    goSave: 'Save', goLb: '🏆 Leaders', goAgain: 'Defend Again',
+    lbTitle: '🏆 LEADERBOARD', lbSubLocal: 'Local Hall of Fame (VK Play ready)',
+    lbSubSync: 'Platform leaderboard sync active',
+    lbSaveName: 'Save Name', lbColName: 'Commander', lbColWaves: 'Waves', lbColKills: 'Kills',
+    lbReset: 'Reset My Records', lbClose: 'Close', lbYou: 'YOU', lbSeed: '(Chronicle)',
+    coopTitle: '🌐 CO-OP (4 WALLS)', coopOffline: 'Singleplayer (offline)',
+    coopSideLbl: 'Your defense wall:', coopJoin: 'Join', coopHost: 'Create Room',
+    coopLeave: 'Disconnect', coopSlotsLbl: 'Wall assignments:', coopFree: 'Open (AI)', coopYou: ' (You)',
+    setTitle: '⚙️ SETTINGS & PAUSE', setSens: 'Mouse Sensitivity (FPS)',
+    setTipsHtml: `<div><b>Parry:</b> raise your shield (RMB) right before a strike (0.3s) to stun the enemy with zero damage.</div>
+          <div><b>[4] Follow Me!:</b> nearby allies will follow you into a breach or sortie.</div>`,
+    setResume: '▶ Resume Defense', setMenu: '🏠 Main Menu', setRestart: '🔄 Restart',
+    prevEnemies: 'enemies', prevRam: 'ram', prevRams: 'rams', prevTower: 'siege tower',
+    prevBoss: '💀 Warchief', prevTreb: '☄️ trebuchets', prevNight: '🌙 night',
+    ftHelmet: '🪖 HELMET OFF!', ftCrit: '🎯 CRIT!', ftFlank: '🗡️ FLANK', ftShieldBroke: '💥 SHIELD BROKEN!',
+    ftParry: '⚡ PARRY!', ftFollow: '📣 FOLLOW ME!', ftGates: '🚪 GATES OPEN!',
+    ftBreach: '💥 BREACH', ftLadderUp: '🪜 RAISING LADDER!', ftLadderSet: '🪜 LADDER RAISED!',
+    ftLadderDown: '💥 LADDER KNOCKED!', ftNight: '🌙 NIGHT SIEGE!', ftWaveClear: 'WAVE REPELLED!',
+    ftSortie: '🚪 INFANTRY SORTIE', ftRefill: '🔄 Reinforced', ftKick: '🥾 KICK!',
+    ftOrdHold: '🛡️ ORDER: HOLD POSITION!', ftOrdFire: '🏹 ORDER: FREE FIRE!', ftOrdCharge: '⚔️ ORDER: CHARGE!',
+    sec: 's'
+  }
+};
+
+function t(key, vars = null) {
+  const dict = I18N[currentLang] || I18N.ru;
+  let val = dict[key];
+  if (val === undefined) val = I18N.ru[key] || key;
+  if (typeof val === 'string' && vars) {
+    Object.entries(vars).forEach(([k, v]) => { val = val.replace(`{${k}}`, v); });
+  }
+  return val;
+}
+
 const RANKS = [
   { name: 'Ополченец', minXp: 0,   atkSpeed: 1.0,  dmgMult: 1.0,  color: '#94a3b8' },
   { name: 'Ратник',    minXp: 100, atkSpeed: 1.25, dmgMult: 1.15, color: '#38bdf8' },
@@ -1073,7 +1293,7 @@ function applyWeather(idx, isManual = false) {
   });
 
   const btn = document.getElementById('btn-weather');
-  if (btn) btn.textContent = w.label;
+  if (btn) btn.textContent = t('w' + weatherIdx);
 }
 
 const walkableMeshes = [];
@@ -3247,11 +3467,13 @@ function spawnFloatingText(worldPos, text, color = '#fbbf24', size = '15px') {
 }
 
 function getRankInfo(xp) {
-  let current = RANKS[0];
-  for (const r of RANKS) {
-    if (xp >= r.minXp) current = r;
+  let idx = 0;
+  for (let i = 0; i < RANKS.length; i++) {
+    if (xp >= RANKS[i].minXp) idx = i;
   }
-  return current;
+  const base = RANKS[idx];
+  const locNames = t('ranks');
+  return { ...base, name: Array.isArray(locNames) ? (locNames[idx] || base.name) : base.name };
 }
 
 function hireDefender(wallId, unitClass) {
@@ -3499,7 +3721,7 @@ function placeSiegeLadder(sideId, pos) {
     isRaised: false
   };
   ladders.push(ladder);
-  spawnFloatingText(ladderPos.clone().add(new THREE.Vector3(0, 2.2, 0)), '🪜 ПОДНИМАЮТ ЛЕСТНИЦУ!', '#f97316', '15px');
+  spawnFloatingText(ladderPos.clone().add(new THREE.Vector3(0, 2.2, 0)), t('ftLadderUp'), '#f97316', '15px');
   return ladder;
 }
 
@@ -3508,7 +3730,7 @@ function knockDownLadder(ladder, byDefender = null) {
   if (idx === -1) return;
   ladders.splice(idx, 1);
   sfx.swordHit();
-  spawnFloatingText(ladder.pos.clone().add(new THREE.Vector3(0, 3.8, 0)), '💥 ЛЕСТНИЦА СБРОШЕНА!', '#4ade80', '16px');
+  spawnFloatingText(ladder.pos.clone().add(new THREE.Vector3(0, 3.8, 0)), t('ftLadderDown'), '#4ade80', '16px');
 
   enemies.forEach(e => {
     if (e.hp > 0 && e.climbingLadder === ladder) {
@@ -3637,7 +3859,7 @@ function damageEnemy(enemy, amount, isHeadshot = false, killerDefender = null, b
       enemy.shieldHp = 0;
       enemy.hasShield = false;
       enemy.isBlocking = false;
-      spawnFloatingText(enemy.pos.clone().add(new THREE.Vector3(0, 2.4, 0)), '💥 ЩИТ РАЗБИТ!', '#f97316', '15px');
+      spawnFloatingText(enemy.pos.clone().add(new THREE.Vector3(0, 2.4, 0)), t('ftShieldBroke'), '#f97316', '15px');
     } else {
       const chip = Math.max(2, Math.round(amount * 0.16));
       enemy.hp = Math.max(1, enemy.hp - chip);
@@ -3664,15 +3886,15 @@ function damageEnemy(enemy, amount, isHeadshot = false, killerDefender = null, b
       amount = Math.round(amount * 1.55);
       knockOffHelmet(enemy);
       sfx.headshot();
-      spawnFloatingText(enemy.pos.clone().add(new THREE.Vector3(0, 2.6, 0)), `🪖 ШЛЕМ СБИТ! -${amount}`, '#fb923c', '16px');
+      spawnFloatingText(enemy.pos.clone().add(new THREE.Vector3(0, 2.6, 0)), `${t('ftHelmet')} -${amount}`, '#fb923c', '16px');
     } else {
       amount = Math.round(amount * 2.45);
       sfx.headshot();
-      spawnFloatingText(enemy.pos.clone().add(new THREE.Vector3(0, 2.6, 0)), `🎯 КРИТ! -${amount}`, '#ef4444', '18px');
+      spawnFloatingText(enemy.pos.clone().add(new THREE.Vector3(0, 2.6, 0)), `${t('ftCrit')} -${amount}`, '#ef4444', '18px');
     }
   } else if (isBackstab && enemy.type !== 'ram') {
     amount = Math.round(amount * 1.4);
-    spawnFloatingText(enemy.pos.clone().add(new THREE.Vector3(0, 2.3, 0)), `🗡️ ФЛАНГ -${amount}`, '#38bdf8', '14px');
+    spawnFloatingText(enemy.pos.clone().add(new THREE.Vector3(0, 2.3, 0)), `${t('ftFlank')} -${amount}`, '#38bdf8', '14px');
   } else {
     spawnFloatingText(enemy.pos.clone().add(new THREE.Vector3(0, 2.2, 0)), `-${amount}`, '#fde047', '13px');
   }
@@ -3731,7 +3953,7 @@ function startWave() {
   if (!manualWeatherLock) {
     if (state.wave % 2 === 0) {
       applyWeather(4, false); // Ночная осада
-      spawnFloatingText(new THREE.Vector3(0, 10, 0), '🌙 НОЧНАЯ ОСАДА!', '#93c5fd', '20px');
+      spawnFloatingText(new THREE.Vector3(0, 10, 0), t('ftNight'), '#93c5fd', '20px');
     } else if (weatherIdx === 4) {
       applyWeather(0, false); // Рассвет/Закат на нечётной волне
     }
@@ -3811,7 +4033,7 @@ function updateWallBreachVisual(w, silent = false) {
     if (!silent) {
       sfx.ballistaFire();
       spawnDustBurst(w.pos.clone().add(new THREE.Vector3(0, 2.2, 0)), 0x78716c, 16, 10);
-      spawnFloatingText(w.pos.clone().add(new THREE.Vector3(0, 5.4, 0)), `💥 ПРОЛОМ: ${w.name.toUpperCase()}!`, '#ef4444', '18px');
+      spawnFloatingText(w.pos.clone().add(new THREE.Vector3(0, 5.4, 0)), `${t('ftBreach')}: ${(t('walls')[w.id] || w.name).toUpperCase()}!`, '#ef4444', '18px');
     }
   } else if (w.hp > 0 && w.isBreached) {
     w.isBreached = false;
@@ -3824,13 +4046,13 @@ function updateWallBreachVisual(w, silent = false) {
 
 function getWavePreviewText(waveNum) {
   const total = 28 + waveNum * 18;
-  const parts = [`${total} врагов`];
+  const parts = [`${total} ${t('prevEnemies')}`];
   const rams = (waveNum >= 5 ? 3 : (waveNum >= 4 ? 2 : (waveNum >= 3 ? 1 : 0)));
-  if (rams > 0) parts.push(`${rams} таран${rams > 1 ? 'а' : ''}`);
-  if (waveNum >= 4 && waveNum % 2 === 0) parts.push('осадная башня');
-  if (waveNum % 3 === 0) parts.push('💀 Военачальник');
-  if (waveNum >= 3) parts.push('☄️ требушеты');
-  if (waveNum % 2 === 0 && !manualWeatherLock) parts.push('🌙 ночь');
+  if (rams > 0) parts.push(`${rams} ${rams > 1 ? t('prevRams') : t('prevRam')}`);
+  if (waveNum >= 4 && waveNum % 2 === 0) parts.push(t('prevTower'));
+  if (waveNum % 3 === 0) parts.push(t('prevBoss'));
+  if (waveNum >= 3) parts.push(t('prevTreb'));
+  if (waveNum % 2 === 0 && !manualWeatherLock) parts.push(t('prevNight'));
   return parts.join(' • ');
 }
 
@@ -3860,7 +4082,7 @@ function refillWallGarrison(wallId) {
   }
   if (hired > 0) {
     sfx.build();
-    spawnFloatingText(w.pos.clone().add(new THREE.Vector3(0, 5.2, 0)), `🔄 Пополнение: +${hired}`, '#34d399', '15px');
+    spawnFloatingText(w.pos.clone().add(new THREE.Vector3(0, 5.2, 0)), `${t('ftRefill')}: +${hired}`, '#34d399', '15px');
     updateUI();
   }
 }
@@ -3941,7 +4163,7 @@ function launchSortie(wallId) {
   w.sortieCooldown = 18.0;
   w.gateOpenTimer = 6.0;
   sfx.warCry();
-  spawnFloatingText(w.pos.clone().add(new THREE.Vector3(0, 5.2, 0)), `🚪 ВЫЛАЗКА ПЕХОТЫ (${infantry.length})!`, '#fb7185', '18px');
+  spawnFloatingText(w.pos.clone().add(new THREE.Vector3(0, 5.2, 0)), `${t('ftSortie')} (${infantry.length})!`, '#fb7185', '18px');
 
   const gateOut = w.pos.clone().add(w.dir.clone().multiplyScalar(4.2));
   gateOut.y = 0.05;
@@ -4169,11 +4391,11 @@ function enterFirstPerson(defenderId = null) {
   document.getElementById('squad-panel').classList.add('hidden');
   document.getElementById('fps-hud').classList.remove('hidden');
   document.getElementById('mode-icon').textContent = '🦅';
-  document.getElementById('mode-text').textContent = 'Вид сверху [F]';
+  document.getElementById('mode-text').textContent = t('modeRts');
   document.getElementById('bow-spread-ring').style.display = targetDef.unitClass === 'archer' ? 'block' : 'none';
   document.getElementById('fps-controls-hint').innerHTML = targetDef.unitClass === 'archer'
-    ? '<b>ЛКМ (зажать):</b> Натянуть лук | <b>[E]:</b> Сбросить лестницу / Баллиста'
-    : '<b>Мышь + ЛКМ:</b> Направленный удар | <b>ПКМ:</b> Щит | <b>[E]:</b> Пинок / Клич';
+    ? t('fpsBowHint')
+    : t('fpsMeleeHint');
 
   try { canvas.requestPointerLock?.(); } catch (err) {}
   updateUI();
@@ -4202,7 +4424,7 @@ function exitFirstPerson() {
   document.getElementById('fps-hud').classList.add('hidden');
   document.getElementById('rts-hud').classList.remove('hidden');
   document.getElementById('mode-icon').textContent = '⚔️';
-  document.getElementById('mode-text').textContent = 'От 1-го лица [F]';
+  document.getElementById('mode-text').textContent = t('modeFps');
   updateSelectionVisuals();
   updateUI();
 }
@@ -4220,7 +4442,7 @@ function triggerFirstPersonInteract() {
   if (fpsCtrl.nearGateWall) {
     fpsCtrl.nearGateWall.gateOpenTimer = 8.0;
     sfx.build();
-    spawnFloatingText(fpsCtrl.nearGateWall.pos.clone().add(new THREE.Vector3(0, 4.2, 0)), '🚪 ВОРОТА ОТКРЫТЫ!', '#34d399', '15px');
+    spawnFloatingText(fpsCtrl.nearGateWall.pos.clone().add(new THREE.Vector3(0, 4.2, 0)), t('ftGates'), '#34d399', '15px');
     return;
   }
 
@@ -4257,7 +4479,7 @@ function triggerFirstPersonInteract() {
       if (forward.dot(toE) > 0.4) {
         e.pos.addScaledVector(forward, 3.2);
         damageEnemy(e, 14, false, def);
-        spawnFloatingText(e.pos.clone().add(new THREE.Vector3(0, 2.0, 0)), '🥾 ПИНОК!', '#38bdf8', '14px');
+        spawnFloatingText(e.pos.clone().add(new THREE.Vector3(0, 2.0, 0)), t('ftKick'), '#38bdf8', '14px');
       }
     }
   });
@@ -4369,9 +4591,9 @@ function issueOrderToSelected(orderCode) {
   sfx.order();
 
   const labelMap = {
-    HOLD: '🛡️ ПРИКАЗ: ДЕРЖАТЬ СТРОЙ!',
-    FIRE: '🏹 ПРИКАЗ: ВОЛЬНЫЙ БОЙ!',
-    CHARGE: '⚔️ ПРИКАЗ: НАТИСК!'
+    HOLD: t('ftOrdHold'),
+    FIRE: t('ftOrdFire'),
+    CHARGE: t('ftOrdCharge')
   };
   const colorMap = { HOLD: '#38bdf8', FIRE: '#fbbf24', CHARGE: '#f87171' };
   const anchor = targets[0] ? targets[0].pos.clone().add(new THREE.Vector3(0, 2.6, 0)) : new THREE.Vector3(0, 6, 0);
@@ -4397,7 +4619,7 @@ function issueFollowMe() {
     d.order = 'CHARGE';
   });
   sfx.warCry();
-  spawnFloatingText(hero.pos.clone().add(new THREE.Vector3(0, 2.7, 0)), `📣 ЗА МНОЙ! (${nearby.length})`, '#34d399', '16px');
+  spawnFloatingText(hero.pos.clone().add(new THREE.Vector3(0, 2.7, 0)), `${t('ftFollow')} (${nearby.length})`, '#34d399', '16px');
   updateUI();
 }
 
@@ -4575,19 +4797,19 @@ function updateFPSPlayer(dt, elapsed) {
 
       const promptEl = document.getElementById('interact-prompt');
       if (fpsCtrl.nearLadder) {
-        promptEl.textContent = '[E] Опрокинуть осадную лестницу!';
+        promptEl.textContent = t('prLadder');
         promptEl.classList.remove('hidden');
       } else if (fpsCtrl.nearGateWall && fpsCtrl.nearGateWall.gateOpenTimer <= 0) {
-        promptEl.textContent = '[E] Открыть ворота';
+        promptEl.textContent = t('prGate');
         promptEl.classList.remove('hidden');
       } else if (state.manningBallistaWallId) {
-        promptEl.textContent = '[ЛКМ] Выстрел из баллисты | [E] Покинуть баллисту';
+        promptEl.textContent = t('prBallistaOn');
         promptEl.classList.remove('hidden');
       } else if (fpsCtrl.nearBallistaWall) {
-        promptEl.textContent = '[E] Сесть за стенную баллисту';
+        promptEl.textContent = t('prBallistaSit');
         promptEl.classList.remove('hidden');
       } else if (def.unitClass === 'voivode' && state.voivodeCryCooldown <= 0) {
-        promptEl.textContent = '[E] Боевой клич Воеводы!';
+        promptEl.textContent = t('prCry');
         promptEl.classList.remove('hidden');
       } else {
         promptEl.classList.add('hidden');
@@ -5207,7 +5429,7 @@ function updateSimulation(dt, elapsed) {
             fpsCtrl.camShake = 0.04;
             sfx.headshot();
             spawnHitSparks(e.pos.clone().add(new THREE.Vector3(0, 1.5, 0)), 0xfacc15, 14);
-            spawnFloatingText(e.pos.clone().add(new THREE.Vector3(0, 2.5, 0)), '⚡ ПАРИРОВАНИЕ!', '#facc15', '17px');
+            spawnFloatingText(e.pos.clone().add(new THREE.Vector3(0, 2.5, 0)), t('ftParry'), '#facc15', '17px');
           } else {
             targetDef.shieldHp = Math.max(0, targetDef.shieldHp - taken);
             taken = Math.round(taken * 0.15);
@@ -5262,7 +5484,7 @@ function updateSimulation(dt, elapsed) {
           if (targetLad.progress >= 1.0) {
             targetLad.isRaised = true;
             sfx.shieldBlock();
-            spawnFloatingText(targetLad.pos.clone().add(new THREE.Vector3(0, 4.4, 0)), '🪜 ЛЕСТНИЦА ПРИСТАВЛЕНА!', '#ef4444', '16px');
+            spawnFloatingText(targetLad.pos.clone().add(new THREE.Vector3(0, 4.4, 0)), t('ftLadderSet'), '#ef4444', '16px');
           }
         } else {
           e.climbingLadder = targetLad;
@@ -5544,7 +5766,7 @@ function updateSimulation(dt, elapsed) {
 
     const clearedWave = state.wave - 1;
     sfx.rankUp();
-    spawnFloatingText(new THREE.Vector3(0, 8, 0), `ВОЛНА ОТРАЖЕНА! +${rewardWood}🪵 +${rewardStone}🪨 +${rewardGold}👑`, '#4ade80', '19px');
+    spawnFloatingText(new THREE.Vector3(0, 8, 0), `${t('ftWaveClear')} +${rewardWood}🪵 +${rewardStone}🪨 +${rewardGold}👑`, '#4ade80', '19px');
     showWaveReport(clearedWave, rewardWood, rewardStone, rewardGold);
     uiNeedsRefresh = true;
   }
@@ -5659,29 +5881,29 @@ function updateUI() {
     previewEl.textContent = state.waveActive ? '' : getWavePreviewText(state.wave);
   }
   if (state.paused) {
-    phaseBadge.textContent = 'Пауза';
+    phaseBadge.textContent = t('phasePause');
     phaseBadge.className = 'ml-1 text-[11px] px-2 py-0.5 rounded bg-amber-950 text-amber-200 border border-amber-500/50';
     startBtn.disabled = state.waveActive;
   } else if (state.waveActive) {
-    phaseBadge.textContent = 'Штурм!';
+    phaseBadge.textContent = t('phaseAssault');
     phaseBadge.className = 'ml-1 text-[11px] px-2 py-0.5 rounded bg-red-950 text-red-200 border border-red-500/50';
     startBtn.disabled = true;
   } else {
-    const sideNames = state.nextWaveSides.map(s => walls[s].name.split(' ')[0]).join(', ');
-    phaseBadge.textContent = `Угроза: ${sideNames}`;
+    const sideNames = state.nextWaveSides.map(s => t('wallsShort')[s] || walls[s].name).join(', ');
+    phaseBadge.textContent = `${t('phaseThreat')}: ${sideNames}`;
     phaseBadge.className = 'ml-1 text-[11px] px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-500/40';
     startBtn.disabled = false;
   }
 
   const smCost = state.smithyLvl === 1 ? 90 : (state.smithyLvl === 2 ? 170 : 170 + (state.smithyLvl - 2) * 110);
-  document.getElementById('ui-smithy-lvl').textContent = `Ур.${state.smithyLvl}`;
-  document.getElementById('ui-smithy-desc').textContent = `Урон: +${(state.smithyLvl - 1) * 35}%${state.smithyLvl >= 3 ? ' +Огонь' : ''}`;
+  document.getElementById('ui-smithy-lvl').textContent = `${t('lvl')}${state.smithyLvl}`;
+  document.getElementById('ui-smithy-desc').textContent = `${t('dmgDesc')}: +${(state.smithyLvl - 1) * 35}%${state.smithyLvl >= 3 ? t('fireTag') : ''}`;
   document.getElementById('cost-smithy').textContent = `${smCost}👑`;
   document.getElementById('btn-up-smithy').disabled = (state.gold < smCost);
 
   const arCost = state.armoryLvl === 1 ? 90 : (state.armoryLvl === 2 ? 170 : 170 + (state.armoryLvl - 2) * 110);
-  document.getElementById('ui-armory-lvl').textContent = `Ур.${state.armoryLvl}`;
-  document.getElementById('ui-armory-desc').textContent = `ХП/Щиты: +${(state.armoryLvl - 1) * 40}%`;
+  document.getElementById('ui-armory-lvl').textContent = `${t('lvl')}${state.armoryLvl}`;
+  document.getElementById('ui-armory-desc').textContent = `${t('hpShDesc')}: +${(state.armoryLvl - 1) * 40}%`;
   document.getElementById('cost-armory').textContent = `${arCost}👑`;
   document.getElementById('btn-up-armory').disabled = (state.gold < arCost);
 
@@ -5690,28 +5912,28 @@ function updateUI() {
 
   const ecoW = state.ecoLvl === 1 ? 70 : 130;
   const ecoS = state.ecoLvl === 1 ? 50 : 100;
-  document.getElementById('ui-eco-lvl').textContent = `Ур.${state.ecoLvl}`;
-  document.getElementById('ui-eco-desc').textContent = `Доход: +${75 + (state.ecoLvl - 1) * 55}🪵 +${55 + (state.ecoLvl - 1) * 40}🪨 +${65 + (state.ecoLvl - 1) * 35}👑`;
-  document.getElementById('cost-eco').textContent = state.ecoLvl >= 3 ? 'МАКС' : `${ecoW}🪵 ${ecoS}🪨`;
+  document.getElementById('ui-eco-lvl').textContent = `${t('lvl')}${state.ecoLvl}`;
+  document.getElementById('ui-eco-desc').textContent = `${t('incomeDesc')}: +${75 + (state.ecoLvl - 1) * 55}🪵 +${55 + (state.ecoLvl - 1) * 40}🪨 +${65 + (state.ecoLvl - 1) * 35}👑`;
+  document.getElementById('cost-eco').textContent = state.ecoLvl >= 3 ? t('max') : `${ecoW}🪵 ${ecoS}🪨`;
   document.getElementById('btn-up-eco').disabled = (state.ecoLvl >= 3 || state.wood < ecoW || state.stone < ecoS);
 
   const medCost = state.medLvl === 1 ? 75 : 145;
-  document.getElementById('ui-med-lvl').textContent = `Ур.${state.medLvl}`;
-  document.getElementById('ui-med-desc').textContent = `Лечение: ${35 + (state.medLvl - 1) * 25}% ХП`;
-  document.getElementById('cost-med').textContent = state.medLvl >= 3 ? 'МАКС' : `${medCost}👑`;
+  document.getElementById('ui-med-lvl').textContent = `${t('lvl')}${state.medLvl}`;
+  document.getElementById('ui-med-desc').textContent = `${t('healDesc')}: ${35 + (state.medLvl - 1) * 25}% HP`;
+  document.getElementById('cost-med').textContent = state.medLvl >= 3 ? t('max') : `${medCost}👑`;
   document.getElementById('btn-up-med').disabled = (state.medLvl >= 3 || state.gold < medCost);
 
   const w = walls[state.selectedWallId];
-  const wallTitles = ['Частокол', 'Деревянный сруб', 'Белокаменная'];
+  const wallTitles = t('wallTitles');
   const bBtn = document.getElementById('btn-build-ballista');
   const bCost = document.getElementById('ui-ballista-cost');
   const wallHpWrap = document.getElementById('wall-hp-wrap');
   const wallHireWrap = document.getElementById('wall-hire-wrap');
 
   if (state.selectedTowerId) {
-    const t = towers[state.selectedTowerId];
-    document.getElementById('ui-wall-name').textContent = t.name;
-    document.getElementById('ui-wall-lvl').textContent = 'Открытая башня';
+    const tw = towers[state.selectedTowerId];
+    document.getElementById('ui-wall-name').textContent = t('towers')[tw.id] || tw.name;
+    document.getElementById('ui-wall-lvl').textContent = t('openTower');
     wallHpWrap.classList.add('opacity-40');
     wallHireWrap.classList.add('opacity-40', 'pointer-events-none');
 
@@ -5720,8 +5942,8 @@ function updateUI() {
     const spBtn = document.getElementById('btn-build-spikes'); if (spBtn) spBtn.disabled = true;
     const soBtn = document.getElementById('btn-sortie'); if (soBtn) soBtn.disabled = true;
 
-    if (t.hasBallista) {
-      bCost.textContent = 'Построена';
+    if (tw.hasBallista) {
+      bCost.textContent = t('built');
       bBtn.disabled = true;
     } else {
       bCost.textContent = '75🪵 45🪨';
@@ -5731,36 +5953,36 @@ function updateUI() {
     wallHpWrap.classList.remove('opacity-40');
     wallHireWrap.classList.remove('opacity-40', 'pointer-events-none');
 
-    document.getElementById('ui-wall-name').textContent = w.name;
-    document.getElementById('ui-wall-lvl').textContent = `Ур. ${w.level}: ${wallTitles[w.level - 1]}`;
+    document.getElementById('ui-wall-name').textContent = t('walls')[w.id] || w.name;
+    document.getElementById('ui-wall-lvl').textContent = `${t('lvl')} ${w.level}: ${wallTitles[w.level - 1]}`;
     document.getElementById('ui-wall-hp').textContent = `${Math.max(0, Math.round(w.hp))} / ${w.maxHp}`;
     document.getElementById('ui-wall-hp-bar').style.width = `${Math.max(0, (w.hp / w.maxHp) * 100)}%`;
 
     document.getElementById('btn-repair-wall').disabled = (w.hp >= w.maxHp || state.wood < 25 || state.stone < 10);
     const wWood = w.level === 1 ? 90 : 160;
     const wStone = w.level === 1 ? 60 : 130;
-    document.getElementById('cost-wall-up').textContent = w.level >= 3 ? 'МАКС' : `${wWood}🪵 ${wStone}🪨`;
+    document.getElementById('cost-wall-up').textContent = w.level >= 3 ? t('max') : `${wWood}🪵 ${wStone}🪨`;
     document.getElementById('btn-upgrade-wall').disabled = (w.level >= 3 || state.wood < wWood || state.stone < wStone);
 
     const spCostEl = document.getElementById('ui-spikes-cost');
     const spBtnEl = document.getElementById('btn-build-spikes');
     if (spCostEl && spBtnEl) {
-      spCostEl.textContent = w.spikesHp >= w.spikesMaxHp ? 'Целы' : (w.spikesHp > 0 ? `${Math.round(w.spikesHp)}ХП` : '55🪵 25🪨');
+      spCostEl.textContent = w.spikesHp >= w.spikesMaxHp ? t('intact') : (w.spikesHp > 0 ? `${Math.round(w.spikesHp)} HP` : '55🪵 25🪨');
       spBtnEl.disabled = (w.spikesHp >= w.spikesMaxHp || state.wood < 55 || state.stone < 25);
     }
     const soCdEl = document.getElementById('ui-sortie-cd');
     const soBtnEl = document.getElementById('btn-sortie');
     if (soCdEl && soBtnEl) {
       const hasInf = aliveDefs.some(d => d.unitClass !== 'archer' && (d.wallId === w.id || d.pos.distanceTo(w.pos) < 18));
-      soCdEl.textContent = w.sortieCooldown > 0 ? `${Math.ceil(w.sortieCooldown)}с` : (hasInf ? 'Готово!' : 'Нет пехоты');
+      soCdEl.textContent = w.sortieCooldown > 0 ? `${Math.ceil(w.sortieCooldown)}${t('sec')}` : (hasInf ? t('ready') : t('noInf'));
       soBtnEl.disabled = (w.sortieCooldown > 0 || !hasInf);
     }
 
     if (w.hasBallista) {
-      bCost.textContent = 'Построена';
+      bCost.textContent = t('built');
       bBtn.disabled = true;
     } else if (w.level < 2) {
-      bCost.textContent = 'Ур.2 стены';
+      bCost.textContent = t('needWall2');
       bBtn.disabled = true;
     } else {
       bCost.textContent = '80🪵 50🪨';
@@ -5777,7 +5999,7 @@ function updateUI() {
     if (hsp) hsp.disabled = (occCount >= 18 || state.wood < 20 || state.gold < 24);
 
     const hasVoivode = aliveDefs.some(d => d.unitClass === 'voivode');
-    document.getElementById('ui-voivode-cost').textContent = hasVoivode ? 'В строю' : '140👑';
+    document.getElementById('ui-voivode-cost').textContent = hasVoivode ? t('inRanks') : '140👑';
     document.getElementById('btn-hire-voivode').disabled = (occCount >= 18 || hasVoivode || state.gold < 140);
   }
 
@@ -5794,7 +6016,7 @@ function updateUI() {
         const nextRank = RANKS.find(r => r.minXp > def.xp);
         const baseDmg = def.unitClass === 'voivode' ? 62 : (def.unitClass === 'spearman' ? 48 : (def.unitClass === 'archer' ? 34 : 44));
         const finalDmg = Math.round(baseDmg * (1 + (state.smithyLvl - 1) * 0.35) * rank.dmgMult);
-        const classLabel = def.unitClass === 'voivode' ? '👑 Воевода' : (def.unitClass === 'spearman' ? '🔱 Копейщик' : (def.unitClass === 'archer' ? '🏹 Лучник' : '⚔️ Ратник'));
+        const classLabel = t(def.unitClass) || t('swordsman');
 
         document.getElementById('ui-unit-portrait').innerHTML = renderUnitPortraitSVG(def.unitClass, state.armoryLvl);
         document.getElementById('ui-unit-name').textContent = def.name;
@@ -5804,8 +6026,8 @@ function updateUI() {
         document.getElementById('ui-unit-hp').textContent = `${Math.round(def.hp)} / ${def.maxHp}`;
         document.getElementById('ui-unit-dmg').textContent = finalDmg;
         document.getElementById('ui-unit-spd').textContent = `${Math.round(rank.atkSpeed * 100)}%`;
-        document.getElementById('ui-unit-xp').textContent = nextRank ? `${def.xp} / ${nextRank.minXp}` : `${def.xp} (МАКС)`;
-        document.getElementById('ui-unit-order').textContent = ORDER_LABELS[def.order] || 'Держать строй';
+        document.getElementById('ui-unit-xp').textContent = nextRank ? `${def.xp} / ${nextRank.minXp}` : `${def.xp} (${t('max')})`;
+        document.getElementById('ui-unit-order').textContent = t('orders')[def.order] || t('orders').HOLD;
 
         document.querySelectorAll('#single-unit-panel .order-btn').forEach(b => {
           b.classList.toggle('active-order', b.dataset.order === def.order);
@@ -5815,7 +6037,7 @@ function updateUI() {
       singlePanel.classList.add('hidden');
       squadPanel.classList.remove('hidden');
       const squad = aliveDefs.filter(d => state.selectedDefenderIds.includes(d.id));
-      document.getElementById('ui-squad-count').textContent = `${squad.length} бойцов`;
+      document.getElementById('ui-squad-count').textContent = `${squad.length} ${t('squadUnits')}`;
       const iconsHtml = squad.map(d => {
         const ic = d.unitClass === 'voivode' ? '👑' : (d.unitClass === 'spearman' ? '🔱' : (d.unitClass === 'archer' ? '🏹' : '⚔️'));
         return `<span class="px-1.5 py-0.5 rounded bg-stone-800 border border-stone-600 text-[11px]" title="${d.name}">${ic}</span>`;
@@ -5840,7 +6062,7 @@ function updateUI() {
     document.getElementById('fps-hero-hp-text').textContent = `${Math.round(fpsDef.hp)} / ${fpsDef.maxHp} HP`;
     document.getElementById('fps-hero-hp-bar').style.width = `${Math.max(0, (fpsDef.hp / fpsDef.maxHp) * 100)}%`;
     const shPct = fpsDef.unitClass === 'archer' ? 0 : Math.round((fpsDef.shieldHp / fpsDef.maxShieldHp) * 100);
-    document.getElementById('fps-shield-text').textContent = fpsDef.unitClass === 'archer' ? '🏹 Лук' : `🛡️ Щит: ${shPct}%`;
+    document.getElementById('fps-shield-text').textContent = fpsDef.unitClass === 'archer' ? t('fpsBow') : `${t('fpsShield')}: ${shPct}%`;
   }
 }
 
@@ -5942,13 +6164,13 @@ function updateMinimap() {
   const alertEl = document.getElementById('minimap-alert');
   if (alertEl) {
     if (anyBreach) {
-      alertEl.textContent = 'ПРОЛОМ!';
+      alertEl.textContent = t('perimBreach');
       alertEl.className = 'text-[9px] font-extrabold text-red-400 animate-pulse';
     } else if (anyLow) {
-      alertEl.textContent = 'Стена трещит';
+      alertEl.textContent = t('perimLow');
       alertEl.className = 'text-[9px] font-bold text-orange-400';
     } else {
-      alertEl.textContent = 'Периметр цел';
+      alertEl.textContent = t('perimOk');
       alertEl.className = 'text-[9px] font-bold text-emerald-400';
     }
   }
@@ -6030,7 +6252,7 @@ function updateScreenBadges() {
 
 function showWaveReport(clearedWave, rewardWood, rewardStone, rewardGold) {
   if (state.mode === 'FPS') exitFirstPerson();
-  document.getElementById('rep-title').textContent = `Волна ${clearedWave} отражена!`;
+  document.getElementById('rep-title').textContent = t('repTitle', { w: clearedWave });
   document.getElementById('rep-kills').textContent = state.waveKills;
   document.getElementById('rep-headshots').textContent = state.waveHeadshots;
 
@@ -6040,10 +6262,10 @@ function showWaveReport(clearedWave, rewardWood, rewardStone, rewardGold) {
 
   const fallenEl = document.getElementById('rep-fallen-list');
   const fallenCountEl = document.getElementById('rep-fallen-count');
-  fallenCountEl.textContent = `${state.waveFallen.length} павших`;
+  fallenCountEl.textContent = t('repFallenCnt', { n: state.waveFallen.length });
 
   if (state.waveFallen.length === 0) {
-    fallenEl.innerHTML = `<div class="text-emerald-400 font-semibold py-1">Без потерь! Все защитники устояли в строю.</div>`;
+    fallenEl.innerHTML = `<div class="text-emerald-400 font-semibold py-1">${t('repNoLoss')}</div>`;
   } else {
     fallenEl.innerHTML = state.waveFallen.map(f => {
       const ic = f.unitClass === 'voivode' ? '👑' : (f.unitClass === 'spearman' ? '🔱' : (f.unitClass === 'archer' ? '🏹' : '⚔️'));
@@ -6058,10 +6280,10 @@ function showWaveReport(clearedWave, rewardWood, rewardStone, rewardGold) {
     const mvp = [...aliveDefs].sort((a, b) => b.xp - a.xp)[0];
     document.getElementById('rep-mvp').textContent = `${mvp.name} (${getRankInfo(mvp.xp).name}, ${mvp.xp} XP)`;
   } else {
-    document.getElementById('rep-mvp').textContent = 'Нет выживших';
+    document.getElementById('rep-mvp').textContent = t('repNoSurv');
   }
 
-  const sideNames = state.nextWaveSides.map(sid => walls[sid].name.split(' ')[0]).join(', ');
+  const sideNames = state.nextWaveSides.map(sid => t('wallsShort')[sid] || walls[sid].name).join(', ');
   document.getElementById('rep-next-threat').textContent = `${sideNames} (${getWavePreviewText(state.wave)})`;
   recordLeaderboardRun(state.wave - 1, state.kills);
   document.getElementById('wave-report-modal').classList.remove('hidden');
@@ -6175,9 +6397,7 @@ function renderLeaderboard() {
   if (nameInput && !nameInput.value) nameInput.value = getPlayerName();
   if (statusEl) {
     const hasPlatform = Boolean(window.ysdk || window.vkBridge || window.PLATFORM_LEADERBOARD_SUBMIT);
-    statusEl.textContent = hasPlatform
-      ? 'Синхронизация с рейтингом площадки активна'
-      : 'Локальный зал славы (готов к VK Играм)';
+    statusEl.textContent = hasPlatform ? t('lbSubSync') : t('lbSubLocal');
   }
   if (!rowsEl) return;
   const list = loadLeaderboard().slice(0, 15);
@@ -7405,6 +7625,205 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+function applyLanguage(lang) {
+  currentLang = (lang === 'en') ? 'en' : 'ru';
+  safeStorageSet(LANG_STORAGE_KEY, currentLang);
+  document.documentElement.lang = currentLang;
+  document.title = t('pageTitle');
+
+  const setText = (sel, val) => { const el = document.querySelector(sel); if (el) el.textContent = val; };
+  const setHtml = (sel, val) => { const el = document.querySelector(sel); if (el) el.innerHTML = val; };
+
+  setText('#btn-lang-menu', t('langBtnShort'));
+  setText('#btn-lang-settings', t('langBtnFull'));
+  setText('#menu-title-h1', t('titleMain'));
+  setText('#menu-subtitle', t('subtitleMain'));
+  const mName = document.getElementById('menu-player-name');
+  if (mName) mName.placeholder = t('menuNamePh');
+
+  const menuLabels = document.querySelectorAll('#main-menu-overlay label');
+  if (menuLabels[0]) menuLabels[0].textContent = t('menuNameLabel');
+  if (menuLabels[1]) menuLabels[1].textContent = t('menuDiffLabel');
+  if (menuLabels[2]) menuLabels[2].textContent = t('menuWeatherLabel');
+
+  const diffOpts = document.querySelectorAll('#menu-difficulty option');
+  if (diffOpts[0]) diffOpts[0].textContent = t('diffEasy');
+  if (diffOpts[1]) diffOpts[1].textContent = t('diffNorm');
+  if (diffOpts[2]) diffOpts[2].textContent = t('diffHard');
+
+  const wOpts = document.querySelectorAll('#menu-weather option');
+  if (wOpts[0]) wOpts[0].textContent = t('w0');
+  if (wOpts[1]) wOpts[1].textContent = t('w1');
+  if (wOpts[2]) wOpts[2].textContent = t('w2');
+  if (wOpts[3]) wOpts[3].textContent = t('w3');
+  if (wOpts[4]) wOpts[4].textContent = t('w4Menu');
+
+  setText('#btn-menu-play', t('btnPlay'));
+  setText('#btn-menu-coop', t('btnMenuCoop'));
+  setText('#btn-menu-lb', t('btnMenuLb'));
+  setText('#btn-menu-help', t('btnMenuHelp'));
+  setHtml('#menu-help-box', t('helpHtml'));
+
+  // Top HUD
+  const topLeft = document.querySelector('#top-hud > div:first-child');
+  if (topLeft) {
+    const sub = topLeft.querySelector('.uppercase');
+    const h1 = topLeft.querySelector('h1');
+    if (sub) sub.textContent = t('hudSub');
+    if (h1) h1.textContent = t('titleMain');
+    const lbls = topLeft.querySelectorAll('.text-stone-400');
+    if (lbls[0]) lbls[0].textContent = t('waveLbl');
+    if (lbls[1]) lbls[1].textContent = t('enemiesLbl');
+    if (lbls[2]) lbls[2].textContent = t('garrisonLbl');
+    if (lbls[3]) lbls[3].textContent = t('keepLbl');
+  }
+  const resLbls = document.querySelectorAll('#top-hud > div:last-child .uppercase');
+  if (resLbls[0]) resLbls[0].textContent = t('woodLbl');
+  if (resLbls[1]) resLbls[1].textContent = t('stoneLbl');
+  if (resLbls[2]) resLbls[2].textContent = t('goldLbl');
+  const startSpan = document.querySelector('#btn-start-wave span:last-child');
+  if (startSpan) startSpan.textContent = t('btnFight');
+  const fpsStartSpan = document.querySelector('#btn-fps-start-wave span:last-child');
+  if (fpsStartSpan) fpsStartSpan.textContent = `${t('btnFight')} [G]`;
+  setText('#mode-text', state.mode === 'FPS' ? t('modeRts') : t('modeFps'));
+  setText('#btn-leaderboard', t('lbBtn'));
+  setText('#btn-weather', t('w' + weatherIdx));
+  setText('#minimap-panel .uppercase', t('radarLbl'));
+
+  // Keep Panel
+  setText('#keep-panel .font-epic', t('keepPanelTitle'));
+  const kCards = document.querySelectorAll('#keep-panel-body .grid > div');
+  const kTitles = ['smithy', 'armory', 'eco', 'med'];
+  const kIds = ['ui-smithy-lvl', 'ui-armory-lvl', 'ui-eco-lvl', 'ui-med-lvl'];
+  kCards.forEach((card, i) => {
+    const tEl = card.querySelector('.font-semibold');
+    const spanEl = document.getElementById(kIds[i]);
+    if (tEl && spanEl && tEl.firstChild) {
+      tEl.firstChild.textContent = t(kTitles[i]) + ' ';
+    }
+    const btn = card.querySelector('button');
+    if (btn && btn.firstChild) btn.firstChild.textContent = `${t('upgrade')} (`;
+  });
+  const rkSpan = document.querySelector('#btn-repair-keep span:first-child');
+  if (rkSpan) rkSpan.textContent = t('repairKeep');
+  const rtsHintEl = document.querySelector('#keep-panel-body > div:last-child');
+  if (rtsHintEl) rtsHintEl.innerHTML = t('rtsHint');
+
+  // Wall Panel
+  const wallHpLbl = document.querySelector('#wall-hp-wrap .text-stone-400');
+  if (wallHpLbl) wallHpLbl.textContent = t('wallHpLbl');
+  const wBtns = [
+    ['#btn-repair-wall div:first-child', 'btnRepair'],
+    ['#btn-upgrade-wall div:first-child', 'btnWallUp'],
+    ['#btn-build-ballista div:first-child', 'btnBallista'],
+    ['#btn-build-spikes div:first-child', 'btnSpikes'],
+    ['#btn-sortie div:first-child', 'btnSortie'],
+    ['#btn-hire-archer div:first-child', 'archer'],
+    ['#btn-hire-swordsman div:first-child', 'swordsman'],
+    ['#btn-hire-spearman div:first-child', 'spearman'],
+    ['#btn-hire-voivode div:first-child', 'voivode']
+  ];
+  wBtns.forEach(([sel, k]) => setText(sel, t(k)));
+  const hireWrapSpan = document.querySelector('#wall-hire-wrap > div > span');
+  if (hireWrapSpan && hireWrapSpan.firstChild) hireWrapSpan.firstChild.textContent = t('hireLbl') + ' ';
+  setText('#btn-refill-wall', t('btnRefill'));
+
+  // Single unit & Squad panels
+  const suRows = document.querySelectorAll('#single-unit-panel .text-stone-400');
+  if (suRows[0]) suRows[0].textContent = t('unitHp');
+  if (suRows[1]) suRows[1].textContent = t('unitDmg');
+  if (suRows[2]) suRows[2].textContent = t('unitSpd');
+  if (suRows[3]) suRows[3].textContent = t('unitXp');
+  if (suRows[4]) suRows[4].textContent = t('unitOrd');
+  if (suRows[5]) suRows[5].textContent = t('rmbMoveHint');
+  const suBtns = document.querySelectorAll('#single-unit-panel .order-btn');
+  if (suBtns[0]) suBtns[0].textContent = t('ordHoldShort');
+  if (suBtns[1]) suBtns[1].textContent = t('ordFireShort');
+  if (suBtns[2]) suBtns[2].textContent = t('ordChargeShort');
+  setText('#btn-possess-selected span', t('possessSel'));
+
+  setText('#squad-panel .font-epic', t('squadTitle'));
+  const sqHint = document.querySelector('#squad-panel > div.text-\\[10px\\]');
+  if (sqHint) sqHint.textContent = t('squadOrderHint');
+  const sqOrd = document.querySelectorAll('#squad-panel .order-btn span:first-child');
+  if (sqOrd[0]) sqOrd[0].textContent = t('ordHoldFull');
+  if (sqOrd[1]) sqOrd[1].textContent = t('ordFireFull');
+  if (sqOrd[2]) sqOrd[2].textContent = t('ordChargeFull');
+  const fBtns = document.querySelectorAll('#squad-panel .form-btn');
+  if (fBtns[0]) fBtns[0].textContent = t('formLine');
+  if (fBtns[1]) fBtns[1].textContent = t('formWedge');
+  if (fBtns[2]) fBtns[2].textContent = t('formWall');
+  setText('#btn-retreat-keep span', t('retreatKeep'));
+  setText('#btn-possess-leader span', t('possessLead'));
+
+  // FPS HUD
+  const plDivs = document.querySelectorAll('#pointer-lock-prompt div');
+  if (plDivs[0]) plDivs[0].textContent = t('fpsClickLock');
+  if (plDivs[1]) plDivs[1].textContent = t('fpsMoveHint');
+  const fpsHintBox = document.getElementById('fps-controls-hint')?.parentElement;
+  if (fpsHintBox && fpsHintBox.children.length >= 3) {
+    fpsHintBox.children[1].innerHTML = t('fpsLine2');
+    fpsHintBox.children[2].innerHTML = t('fpsLine3');
+  }
+
+  // Modals: Wave Report, Game Over, Leaderboard, Co-op, Settings
+  setText('#wave-report-modal .uppercase', t('repChronicle'));
+  const repStatLbls = document.querySelectorAll('#wave-report-modal .grid .text-stone-400');
+  if (repStatLbls[0]) repStatLbls[0].textContent = t('repKills');
+  if (repStatLbls[1]) repStatLbls[1].textContent = t('repHs');
+  if (repStatLbls[2]) repStatLbls[2].textContent = t('repAlive');
+  const repFallenTitle = document.querySelector('#wave-report-modal .mb-3 span:first-child');
+  if (repFallenTitle) repFallenTitle.textContent = t('repFallen');
+  const repFootLbls = document.querySelectorAll('#wave-report-modal .mb-4 .text-stone-400');
+  if (repFootLbls[0]) repFootLbls[0].textContent = t('repLoot');
+  if (repFootLbls[1]) repFootLbls[1].textContent = t('repMvp');
+  if (repFootLbls[2]) repFootLbls[2].textContent = t('repNext');
+  setText('#btn-close-report', t('repCont'));
+
+  setText('#gameover-modal h2', t('goTitle'));
+  setText('#gameover-modal p', t('goDesc'));
+  setText('#btn-save-gameover-name', t('goSave'));
+  setText('#btn-gameover-lb', t('goLb'));
+  const goAgainBtn = document.querySelector('#gameover-modal button[onclick]');
+  if (goAgainBtn) goAgainBtn.textContent = t('goAgain');
+
+  setText('#leaderboard-modal h2', t('lbTitle'));
+  setText('#btn-save-lb-name', t('lbSaveName'));
+  setText('#btn-reset-lb', t('lbReset'));
+  setText('#btn-close-lb-bottom', t('lbClose'));
+  const lbCols = document.querySelectorAll('#leaderboard-modal .grid.uppercase > div');
+  if (lbCols[1]) lbCols[1].textContent = t('lbColName');
+  if (lbCols[2]) lbCols[2].textContent = t('lbColWaves');
+  if (lbCols[3]) lbCols[3].textContent = t('lbColKills');
+
+  setText('#coop-modal h2', t('coopTitle'));
+  const coopSideLbl = document.querySelector('#coop-modal label');
+  if (coopSideLbl) coopSideLbl.textContent = t('coopSideLbl');
+  setText('#btn-coop-join', t('coopJoin'));
+  setText('#btn-coop-host', t('coopHost'));
+  setText('#btn-coop-leave', t('coopLeave'));
+
+  setText('#settings-modal h2', t('setTitle'));
+  setText('#opt-sens-label', t('setSens'));
+  const setTips = document.querySelector('#settings-modal .text-stone-400.bg-black\\/45');
+  if (setTips) setTips.innerHTML = t('setTipsHtml');
+  setText('#btn-settings-resume', t('setResume'));
+  setText('#btn-settings-menu', t('setMenu'));
+  setText('#btn-settings-restart', t('setRestart'));
+
+  renderCoopSlots();
+  renderLeaderboard();
+  updateUI();
+}
+
+function toggleLanguage() {
+  applyLanguage(currentLang === 'ru' ? 'en' : 'ru');
+  sfx.order();
+}
+
+document.getElementById('btn-lang-menu').onclick = toggleLanguage;
+document.getElementById('btn-lang-settings').onclick = toggleLanguage;
+
 document.getElementById('btn-menu-play').onclick = startGameFromMenu;
 document.getElementById('btn-menu-coop').onclick = () => {
   renderCoopSlots();
@@ -7438,7 +7857,7 @@ window.onload = function () {
 
   selectWall('north');
   planNextWave();
-  updateUI();
+  applyLanguage(currentLang);
   animate();
 };
 
