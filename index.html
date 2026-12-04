@@ -3579,7 +3579,7 @@ function detonateSapper(enemy, hitWall = null, killerDefender = null) {
   spawnDustBurst(pos.clone().add(new THREE.Vector3(0, 1.5, 0)), 0x27272a, 12, 8);
   spawnFloatingText(pos.clone().add(new THREE.Vector3(0, 2.8, 0)), t('ftBarrelBoom'), '#f97316', '18px');
   if (hitWall) {
-    hitWall.hp = Math.max(0, hitWall.hp - 180);
+    hitWall.hp = Math.max(0, hitWall.hp - 135);
     updateWallBreachVisual(hitWall);
   } else {
     // Взорвался среди Орды! Наносим AoE-урон всем врагам вокруг
@@ -3772,11 +3772,12 @@ function spawnEnemy(sideId, enemyType = 'raider') {
   const waveScale = (1 + (state.wave - 1) * 0.22) * (state.difficultyMult || 1.0);
   const hpTable = { raider: 85, archer: 65, shield: 145, ladder: 95, shaman: 110, sapper: 58, horsearcher: 95, ram: 420, siegetower: 560, warchief: 680 };
   const spdTable = { raider: 4.8, archer: 4.0, shield: 3.4, ladder: 4.5, shaman: 3.5, sapper: 5.5, horsearcher: 6.6, ram: 2.3, siegetower: 2.0, warchief: 4.2 };
-  const dmgTable = { raider: 13, archer: 12, shield: 18, ladder: 13, shaman: 10, sapper: 180, horsearcher: 11, ram: 65, siegetower: 45, warchief: 38 };
+  const dmgTable = { raider: 13, archer: 12, shield: 18, ladder: 13, shaman: 10, sapper: 135, horsearcher: 11, ram: 65, siegetower: 45, warchief: 38 };
   const armorTable = { raider: 0.15, archer: 0.05, shield: 0.36, ladder: 0.12, shaman: 0.12, sapper: 0.05, horsearcher: 0.14, ram: 0.72, siegetower: 0.65, warchief: 0.42 };
   const shieldHpTable = { shield: 135, raider: 55, warchief: 240 };
 
-  const maxHp = Math.round((hpTable[enemyType] || 85) * waveScale);
+  const hpScale = enemyType === 'sapper' ? (1 + (state.wave - 1) * 0.12) * (state.difficultyMult || 1.0) : waveScale;
+  const maxHp = Math.round((hpTable[enemyType] || 85) * hpScale);
   const maxEnShield = Math.round((shieldHpTable[enemyType] || 0) * waveScale);
   const ladderLanes = [-10.5, 0, 10.5];
   const laneOffset = enemyType === 'ladder'
@@ -4128,7 +4129,7 @@ function startWave() {
 
   Object.values(walls).forEach(w => { w.threatArrow.visible = false; });
 
-  const totalEnemies = 28 + state.wave * 18;
+  const totalEnemies = state.wave === 1 ? 36 : (26 + state.wave * 18);
   const echelon1 = Math.floor(totalEnemies * 0.35);
   const echelon2 = Math.floor(totalEnemies * 0.72);
   for (let i = 0; i < totalEnemies; i++) {
@@ -4158,8 +4159,8 @@ function startWave() {
       spawnQueue.push({ side: state.nextWaveSides[sp % state.nextWaveSides.length], type: 'sapper', delay: 0.7 });
     }
   }
-  if (state.wave >= 3) {
-    const haCount = Math.min(6, state.wave);
+  if (state.wave >= 4) {
+    const haCount = Math.min(6, state.wave - 1);
     for (let ha = 0; ha < haCount; ha++) {
       spawnQueue.push({ side: state.nextWaveSides[ha % state.nextWaveSides.length], type: 'horsearcher', delay: 0.45 });
     }
@@ -4224,12 +4225,12 @@ function updateWallBreachVisual(w, silent = false) {
 }
 
 function getWavePreviewText(waveNum) {
-  const total = 28 + waveNum * 18;
+  const total = waveNum === 1 ? 36 : (26 + waveNum * 18);
   const parts = [`${total} ${t('prevEnemies')}`];
   const rams = (waveNum >= 5 ? 3 : (waveNum >= 4 ? 2 : (waveNum >= 3 ? 1 : 0)));
   if (rams > 0) parts.push(`${rams} ${rams > 1 ? t('prevRams') : t('prevRam')}`);
   if (waveNum >= 2) parts.push(t('prevSappers'));
-  if (waveNum >= 3) parts.push(t('prevHorse'));
+  if (waveNum >= 4) parts.push(t('prevHorse'));
   if (waveNum >= 4 && waveNum % 2 === 0) parts.push(t('prevTower'));
   if (waveNum % 3 === 0) parts.push(t('prevBoss'));
   if (waveNum >= 3) parts.push(t('prevTreb'));
