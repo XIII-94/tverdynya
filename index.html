@@ -3414,10 +3414,17 @@ function spawnEnemy(sideId, enemyType = 'raider') {
 
   const maxHp = Math.round((hpTable[enemyType] || 85) * waveScale);
   const maxEnShield = Math.round((shieldHpTable[enemyType] || 0) * waveScale);
+  const ladderLanes = [-10.5, 0, 10.5];
+  const laneOffset = enemyType === 'ladder'
+    ? ladderLanes[(nextEntityId) % 3] + (Math.random() - 0.5) * 2.4
+    : ((enemyType === 'ram' || enemyType === 'siegetower')
+      ? (Math.random() - 0.5) * 5.0
+      : (Math.random() - 0.5) * 24.0);
   enemies.push({
     id: nextEntityId++,
     sideId,
     type: enemyType,
+    laneOffset,
     pos: spawnPos,
     hp: maxHp,
     maxHp,
@@ -3460,10 +3467,22 @@ function placeSiegeLadder(sideId, pos) {
   const ladderPos = pos.clone();
   ladderPos.y = 0;
   const baseDist = 19.7;
-  if (sideId === 'north') ladderPos.z = -baseDist;
-  else if (sideId === 'south') ladderPos.z = baseDist;
-  else if (sideId === 'east') ladderPos.x = baseDist;
-  else if (sideId === 'west') ladderPos.x = -baseDist;
+  const isNS = (sideId === 'north' || sideId === 'south');
+  if (isNS) {
+    ladderPos.z = sideId === 'north' ? -baseDist : baseDist;
+    ladderPos.x = Math.max(-12.5, Math.min(12.5, ladderPos.x));
+    if (sideLadders.some(l => Math.abs(l.pos.x - ladderPos.x) < 4.5)) {
+      const openLane = [-10.5, 0, 10.5].find(lx => sideLadders.every(l => Math.abs(l.pos.x - lx) >= 4.5));
+      if (openLane !== undefined) ladderPos.x = openLane;
+    }
+  } else {
+    ladderPos.x = sideId === 'east' ? baseDist : -baseDist;
+    ladderPos.z = Math.max(-12.5, Math.min(12.5, ladderPos.z));
+    if (sideLadders.some(l => Math.abs(l.pos.z - ladderPos.z) < 4.5)) {
+      const openLane = [-10.5, 0, 10.5].find(lz => sideLadders.every(l => Math.abs(l.pos.z - lz) >= 4.5));
+      if (openLane !== undefined) ladderPos.z = openLane;
+    }
+  }
 
   mesh.position.copy(ladderPos);
   mesh.rotation.order = 'YXZ';
@@ -5212,11 +5231,21 @@ function updateSimulation(dt, elapsed) {
         : null;
 
       const sideLadders = ladders.filter(l => l.sideId === e.sideId);
-      const raisedLadder = sideLadders.find(l => l.isRaised);
-      const raisingLadder = sideLadders.find(l => !l.isRaised);
+      const pickNearestLadder = (list) => {
+        let best = null, bestD = Infinity;
+        for (const l of list) {
+          const d = Math.hypot(l.pos.x - e.pos.x, l.pos.z - e.pos.z);
+          if (d < bestD) { bestD = d; best = l; }
+        }
+        return best;
+      };
+      const raisedLadder = pickNearestLadder(sideLadders.filter(l => l.isRaised));
+      const raisingLadder = pickNearestLadder(sideLadders.filter(l => !l.isRaised));
+      const candidateLad = raisedLadder || raisingLadder;
+      const ladCloseEnough = candidateLad && Math.hypot(candidateLad.pos.x - e.pos.x, candidateLad.pos.z - e.pos.z) < 13.5;
 
-      if (wall.hp > 0 && !e.onWall && e.type !== 'ram' && e.type !== 'siegetower' && e.type !== 'archer' && (raisedLadder || raisingLadder) && distToCenter < 29) {
-        const targetLad = raisedLadder || raisingLadder;
+      if (wall.hp > 0 && !e.onWall && e.type !== 'ram' && e.type !== 'siegetower' && e.type !== 'archer' && ladCloseEnough && distToCenter < 29) {
+        const targetLad = candidateLad;
         const toLad = targetLad.pos.clone().sub(e.pos);
         toLad.y = 0;
         const dLad = toLad.length();
@@ -5241,7 +5270,10 @@ function updateSimulation(dt, elapsed) {
         }
       } else if (distToCenter > stopDist) {
         enemyMoveSpeed = e.speed * speedMult;
-        let moveDir = wall.pos.clone().sub(e.pos).setY(0);
+        const laneTarget = wall.pos.clone();
+        if (e.sideId === 'north' || e.sideId === 'south') laneTarget.x += (e.laneOffset || 0);
+        else laneTarget.z += (e.laneOffset || 0);
+        let moveDir = laneTarget.sub(e.pos).setY(0);
         if (moveDir.lengthSq() > 0.001) moveDir.normalize();
         else moveDir = wall.dir.clone().multiplyScalar(-1);
         if (coverRam) {
