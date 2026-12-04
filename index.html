@@ -138,6 +138,18 @@ body, html {
   <div id="overlay-markers" class="fixed inset-0 pointer-events-none overflow-hidden z-20"></div>
 
 
+  <!-- Красная вспышка урона в FPS -->
+  <div id="fps-damage-vignette" class="fixed inset-0 pointer-events-none z-30 opacity-0 transition-opacity duration-150" style="background: radial-gradient(circle, transparent 52%, rgba(220, 38, 38, 0.72) 100%);"></div>
+
+  <!-- Киллфид (лента убийств) -->
+  <div id="killfeed-box" class="fixed right-3 top-20 z-30 pointer-events-none flex flex-col items-end gap-1 max-w-xs"></div>
+
+  <!-- Мини-обучение (3 шага для новых игроков) -->
+  <div id="tutorial-banner" class="hidden fixed top-20 left-1/2 -translate-x-1/2 panel-glass rounded-xl px-4 py-2 z-30 border-amber-400/70 flex items-center gap-3 max-w-md">
+    <span id="tutorial-text" class="text-xs font-semibold text-amber-100"></span>
+    <button id="btn-close-tutorial" class="text-xs text-stone-400 hover:text-white cursor-pointer font-bold">✕</button>
+  </div>
+
   <!-- ГЛАВНОЕ МЕНЮ -->
   <div id="main-menu-overlay" class="fixed inset-0 bg-gradient-to-b from-black/75 via-black/45 to-black/80 backdrop-blur-[2px] z-40 flex items-center justify-center p-4">
     <div class="panel-glass rounded-3xl max-w-md w-full p-6 text-center border-amber-500/50 shadow-2xl relative">
@@ -429,6 +441,11 @@ body, html {
           <span>🏰 Укрепить/ремонт Терема</span>
           <span id="cost-keep-repair" class="text-amber-300">60🪵 40🪨</span>
         </button>
+        <div class="grid grid-cols-3 gap-1 mt-1">
+          <button id="btn-sel-archers" class="btn-slavic rounded-lg py-1 px-1 text-[9px] font-semibold text-sky-200 cursor-pointer">🏹 Лучники</button>
+          <button id="btn-sel-melee" class="btn-slavic rounded-lg py-1 px-1 text-[9px] font-semibold text-amber-200 cursor-pointer">⚔️ Пехота</button>
+          <button id="btn-repair-all-walls" class="btn-slavic rounded-lg py-1 px-1 text-[9px] font-semibold text-emerald-200 cursor-pointer">🔨 Все стены</button>
+        </div>
         <div class="mt-1 text-[9px] text-stone-400 leading-tight">
           💡 <b>ЛКМ:</b> отряд | <b>ПКМ:</b> позиция / камера | <b>[Пробел]:</b> пауза | <b>[F]:</b> 1-е лицо
         </div>
@@ -452,26 +469,30 @@ body, html {
         </div>
       </div>
 
-      <div class="grid grid-cols-6 gap-1 mb-2">
-        <button id="btn-repair-wall" class="col-span-2 btn-slavic rounded-lg p-1 text-center cursor-pointer">
+      <div class="grid grid-cols-3 gap-1 mb-2">
+        <button id="btn-repair-wall" class="btn-slavic rounded-lg p-1 text-center cursor-pointer">
           <div class="text-[11px] font-semibold">🔨 Ремонт</div>
           <div class="text-[9px] text-amber-300">25🪵 10🪨</div>
         </button>
-        <button id="btn-upgrade-wall" class="col-span-2 btn-slavic rounded-lg p-1 text-center cursor-pointer">
+        <button id="btn-upgrade-wall" class="btn-slavic rounded-lg p-1 text-center cursor-pointer">
           <div class="text-[11px] font-semibold">🏰 Стена+</div>
           <div id="cost-wall-up" class="text-[9px] text-amber-300">90🪵 60🪨</div>
         </button>
-        <button id="btn-build-ballista" class="col-span-2 btn-slavic rounded-lg p-1 text-center cursor-pointer" title="Построить стенную или башенную баллисту">
+        <button id="btn-build-ballista" class="btn-slavic rounded-lg p-1 text-center cursor-pointer" title="Построить стенную или башенную баллисту">
           <div class="text-[11px] font-semibold text-cyan-300">🏹 Баллиста</div>
           <div id="ui-ballista-cost" class="text-[9px] text-cyan-200">Ур.2 стены</div>
         </button>
-        <button id="btn-build-spikes" class="col-span-3 btn-slavic rounded-lg p-1 text-center cursor-pointer" title="Надолбы и колья перед стеной: замедляют и ранят врагов и тараны">
+        <button id="btn-build-spikes" class="btn-slavic rounded-lg p-1 text-center cursor-pointer" title="Надолбы и колья перед стеной: замедляют и ранят врагов и тараны">
           <div class="text-[11px] font-semibold text-lime-300">🪵 Колья</div>
           <div id="ui-spikes-cost" class="text-[9px] text-lime-200">55🪵 25🪨</div>
         </button>
-        <button id="btn-sortie" class="col-span-3 btn-slavic rounded-lg p-1 text-center cursor-pointer" title="Выпустить пехоту через ворота в контратаку за стену!">
+        <button id="btn-sortie" class="btn-slavic rounded-lg p-1 text-center cursor-pointer" title="Выпустить пехоту через ворота в контратаку за стену!">
           <div class="text-[11px] font-semibold text-rose-300">🚪 Вылазка</div>
           <div id="ui-sortie-cd" class="text-[9px] text-rose-200">Готово!</div>
+        </button>
+        <button id="btn-volley" class="btn-slavic rounded-lg p-1 text-center cursor-pointer" title="Залп всех лучников стены по скоплению врагов!">
+          <div class="text-[11px] font-semibold text-amber-300">🎯 Залп</div>
+          <div id="ui-volley-cd" class="text-[9px] text-amber-200">Готово!</div>
         </button>
       </div>
 
@@ -828,6 +849,15 @@ class SoundFX {
     setTimeout(() => this.playTone(554, 'triangle', 0.12, 0.18), 95);
     setTimeout(() => this.playTone(659, 'triangle', 0.24, 0.22), 190);
   }
+  warDrum(accent = false) {
+    if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+    this.playTone(accent ? 92 : 74, 'sine', accent ? 0.26 : 0.18, accent ? 0.11 : 0.065, 36);
+    if (accent) this.playNoise(0.08, 0.045, 320);
+  }
+  explosion() {
+    this.playTone(95, 'sawtooth', 0.45, 0.28, 28);
+    this.playNoise(0.42, 0.28, 420);
+  }
 }
 
 const sfx = new SoundFX();
@@ -943,7 +973,15 @@ const I18N = {
     ftLadderDown: '💥 ЛЕСТНИЦА СБРОШЕНА!', ftNight: '🌙 НОЧНАЯ ОСАДА!', ftWaveClear: 'ВОЛНА ОТРАЖЕНА!',
     ftSortie: '🚪 ВЫЛАЗКА ПЕХОТЫ', ftRefill: '🔄 Пополнение', ftKick: '🥾 ПИНОК!',
     ftOrdHold: '🛡️ ПРИКАЗ: ДЕРЖАТЬ СТРОЙ!', ftOrdFire: '🏹 ПРИКАЗ: ВОЛЬНЫЙ БОЙ!', ftOrdCharge: '⚔️ ПРИКАЗ: НАТИСК!',
-    sec: 'с'
+    sec: 'с',
+    btnVolley: '🎯 Залп', noArch: 'Нет лучн.',
+    selArchers: '🏹 Лучники', selMelee: '⚔️ Пехота', repAllWalls: '🔨 Все стены',
+    ftVolley: '🎯 ЗАЛП СТРЕЛ!', ftBarrelBoom: '💥 БОЧКА ВЗОРВАЛАСЬ!', ftStreak: '🔥 СЕРИЯ', ftLongShot: '🎯 ДАЛЬНИЙ ВЫСТРЕЛ',
+    tut1: 'Шаг 1/3: Наймите бойцов на стену или улучшите постройку (или сразу жмите «К бою!»)',
+    tut2: 'Шаг 2/3: Нажмите «К бою! [G]», чтобы начать первый штурм Орды',
+    tut3: 'Шаг 3/3: Нажмите [F], чтобы вселиться в бойца и сражаться от 1-го лица!',
+    sapperLbl: 'САПЁР', horseLbl: 'ВСАДНИК',
+    prevSappers: 'сапёры', prevHorse: 'конные лучники'
   },
   en: {
     pageTitle: 'Stronghold: Horde Siege — 3D RTS + FPS',
@@ -1037,7 +1075,15 @@ const I18N = {
     ftLadderDown: '💥 LADDER KNOCKED!', ftNight: '🌙 NIGHT SIEGE!', ftWaveClear: 'WAVE REPELLED!',
     ftSortie: '🚪 INFANTRY SORTIE', ftRefill: '🔄 Reinforced', ftKick: '🥾 KICK!',
     ftOrdHold: '🛡️ ORDER: HOLD POSITION!', ftOrdFire: '🏹 ORDER: FREE FIRE!', ftOrdCharge: '⚔️ ORDER: CHARGE!',
-    sec: 's'
+    sec: 's',
+    btnVolley: '🎯 Volley', noArch: 'No archers',
+    selArchers: '🏹 Archers', selMelee: '⚔️ Melee', repAllWalls: '🔨 All Walls',
+    ftVolley: '🎯 ARROW VOLLEY!', ftBarrelBoom: '💥 KEG DETONATED!', ftStreak: '🔥 STREAK', ftLongShot: '🎯 LONG SHOT',
+    tut1: 'Step 1/3: Hire defenders on a wall or upgrade a building (or hit Fight! right away)',
+    tut2: 'Step 2/3: Click Fight! [G] to launch the first Horde assault',
+    tut3: 'Step 3/3: Press [F] to possess any defender and fight in 1st person!',
+    sapperLbl: 'SAPPER', horseLbl: 'HORSE ARCHER',
+    prevSappers: 'sappers', prevHorse: 'horse archers'
   }
 };
 
@@ -1965,6 +2011,7 @@ Object.values(WALL_CONFIGS).forEach(cfg => {
     gateDoor,
     gateOpenTimer: 0,
     sortieCooldown: 0,
+    volleyCooldown: 0,
     spikesGroup,
     spikesHp: 0,
     spikesMaxHp: 450,
@@ -2934,6 +2981,51 @@ function createStickmanModel(isAlly, unitClass, armorLvl = 1, weaponLvl = 1) {
     root.add(aura);
   }
 
+  if (unitClass === 'sapper') {
+    const keg = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.28, 0.28, 0.56, 10),
+      new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.75 })
+    );
+    keg.position.set(0, 1.35, -0.45);
+    keg.rotation.z = Math.PI / 2;
+    keg.castShadow = true;
+    root.add(keg);
+    const fuse = new THREE.Mesh(
+      new THREE.SphereGeometry(0.14, 8, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffaa00 })
+    );
+    fuse.position.set(0, 1.72, -0.45);
+    root.add(fuse);
+  } else if (unitClass === 'horsearcher') {
+    const horse = new THREE.Group();
+    const horseMat = new THREE.MeshStandardMaterial({ color: 0x2c1d12, roughness: 0.85 });
+    const hBody = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.65, 1.65), horseMat);
+    hBody.position.set(0, 0.92, 0.05);
+    hBody.castShadow = true;
+    horse.add(hBody);
+    const hNeck = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.65, 0.35), horseMat);
+    hNeck.position.set(0, 1.35, -0.68);
+    hNeck.rotation.x = 0.45;
+    horse.add(hNeck);
+    const hHead = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.32, 0.52), horseMat);
+    hHead.position.set(0, 1.56, -0.95);
+    horse.add(hHead);
+    [[-0.24, -0.58], [0.24, -0.58], [-0.24, 0.62], [0.24, 0.62]].forEach(([lx, lz]) => {
+      const hLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.06, 0.85, 6), horseMat);
+      hLeg.position.set(lx, 0.42, lz);
+      horse.add(hLeg);
+    });
+    root.add(horse);
+    torso.position.y += 0.62;
+    head.position.y += 0.62;
+    helmetGroup.position.y += 0.62;
+    cloak.position.y += 0.62;
+    rightArm.position.y += 0.62;
+    leftArm.position.y += 0.62;
+    leftLeg.position.y += 0.4;
+    rightLeg.position.y += 0.4;
+  }
+
   return { root, torso, leftLeg, rightLeg, rightArm, leftArm, helmetGroup, head, baseRing, selectRing };
 }
 
@@ -3056,6 +3148,9 @@ const ladders = [];
 const arrows = [];
 const flyingHelmets = [];
 const hitSparks = [];
+const fallingCorpses = [];
+let drumBeatTimer = 0.4;
+let drumBeatIndex = 0;
 const markersContainer = document.getElementById('overlay-markers');
 let nextEntityId = 1;
 
@@ -3449,6 +3544,53 @@ function animateStickman(ent, moveSpeed, dt, elapsed) {
 // =========================================================================
 // ИГРОВАЯ ЛОГИКА, ВОЛНЫ, БОЕВАЯ СИСТЕМА, FPS-КОНТРОЛЛЕР И СИМУЛЯЦИЯ
 // =========================================================================
+function pushKillfeed(text, colorCls = 'text-amber-200') {
+  const box = document.getElementById('killfeed-box');
+  if (!box) return;
+  const row = document.createElement('div');
+  row.className = `panel-glass rounded-lg px-2.5 py-1 text-[10px] font-bold ${colorCls} shadow transition-opacity duration-300`;
+  row.textContent = text;
+  box.appendChild(row);
+  while (box.children.length > 4) box.firstChild.remove();
+  setTimeout(() => { row.style.opacity = '0'; setTimeout(() => row.remove(), 300); }, 3600);
+}
+
+function flashFpsDamageVignette() {
+  const vig = document.getElementById('fps-damage-vignette');
+  if (!vig) return;
+  vig.style.opacity = '0.95';
+  clearTimeout(vig._t);
+  vig._t = setTimeout(() => { vig.style.opacity = '0'; }, 220);
+}
+
+function spawnFallingCorpse(mesh, knockDir = null) {
+  while (fallingCorpses.length >= 26) {
+    const old = fallingCorpses.shift();
+    scene.remove(old.mesh);
+  }
+  const dir = knockDir ? knockDir.clone().setY(0).normalize() : new THREE.Vector3(0, 0, 1);
+  fallingCorpses.push({ mesh, prog: 0, life: 3.4, dir });
+}
+
+function detonateSapper(enemy, hitWall = null, killerDefender = null) {
+  const pos = enemy.pos.clone();
+  sfx.explosion();
+  spawnDustBurst(pos.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xff6600, 18, 10);
+  spawnDustBurst(pos.clone().add(new THREE.Vector3(0, 1.5, 0)), 0x27272a, 12, 8);
+  spawnFloatingText(pos.clone().add(new THREE.Vector3(0, 2.8, 0)), t('ftBarrelBoom'), '#f97316', '18px');
+  if (hitWall) {
+    hitWall.hp = Math.max(0, hitWall.hp - 180);
+    updateWallBreachVisual(hitWall);
+  } else {
+    // Взорвался среди Орды! Наносим AoE-урон всем врагам вокруг
+    enemies.forEach(other => {
+      if (other !== enemy && other.hp > 0 && other.pos.distanceTo(pos) < 6.8) {
+        damageEnemy(other, 135, false, killerDefender, true);
+      }
+    });
+  }
+}
+
 function spawnFloatingText(worldPos, text, color = '#fbbf24', size = '15px') {
   const proj = worldPos.clone().project(camera);
   if (proj.z > 1) return;
@@ -3620,7 +3762,7 @@ function spawnEnemy(sideId, enemyType = 'raider') {
 
   const badgeEl = document.createElement('div');
   badgeEl.className = 'unit-badge';
-  const label = enemyType === 'ram' ? 'ТАРАН' : (enemyType === 'siegetower' ? 'БАШНЯ' : (enemyType === 'warchief' ? 'ВОЕНАЧАЛЬНИК' : (enemyType === 'shaman' ? 'ШАМАН' : '')));
+  const label = enemyType === 'ram' ? 'ТАРАН' : (enemyType === 'siegetower' ? 'БАШНЯ' : (enemyType === 'warchief' ? 'ВОЕНАЧАЛЬНИК' : (enemyType === 'shaman' ? 'ШАМАН' : (enemyType === 'sapper' ? t('sapperLbl') : (enemyType === 'horsearcher' ? t('horseLbl') : '')))));
   badgeEl.innerHTML = `
     ${label ? `<div class="text-[9px] font-extrabold text-amber-300 drop-shadow">${label}</div>` : ''}
     <div class="stick-hp-bar"><div class="stick-hp-fill" style="width:100%"></div></div>
@@ -3628,10 +3770,10 @@ function spawnEnemy(sideId, enemyType = 'raider') {
   markersContainer.appendChild(badgeEl);
 
   const waveScale = (1 + (state.wave - 1) * 0.22) * (state.difficultyMult || 1.0);
-  const hpTable = { raider: 85, archer: 65, shield: 145, ladder: 95, shaman: 110, ram: 420, siegetower: 560, warchief: 680 };
-  const spdTable = { raider: 4.8, archer: 4.0, shield: 3.4, ladder: 4.5, shaman: 3.5, ram: 2.3, siegetower: 2.0, warchief: 4.2 };
-  const dmgTable = { raider: 13, archer: 12, shield: 18, ladder: 13, shaman: 10, ram: 65, siegetower: 45, warchief: 38 };
-  const armorTable = { raider: 0.15, archer: 0.05, shield: 0.36, ladder: 0.12, shaman: 0.12, ram: 0.72, siegetower: 0.65, warchief: 0.42 };
+  const hpTable = { raider: 85, archer: 65, shield: 145, ladder: 95, shaman: 110, sapper: 58, horsearcher: 95, ram: 420, siegetower: 560, warchief: 680 };
+  const spdTable = { raider: 4.8, archer: 4.0, shield: 3.4, ladder: 4.5, shaman: 3.5, sapper: 5.5, horsearcher: 6.6, ram: 2.3, siegetower: 2.0, warchief: 4.2 };
+  const dmgTable = { raider: 13, archer: 12, shield: 18, ladder: 13, shaman: 10, sapper: 180, horsearcher: 11, ram: 65, siegetower: 45, warchief: 38 };
+  const armorTable = { raider: 0.15, archer: 0.05, shield: 0.36, ladder: 0.12, shaman: 0.12, sapper: 0.05, horsearcher: 0.14, ram: 0.72, siegetower: 0.65, warchief: 0.42 };
   const shieldHpTable = { shield: 135, raider: 55, warchief: 240 };
 
   const maxHp = Math.round((hpTable[enemyType] || 85) * waveScale);
@@ -3914,9 +4056,33 @@ function damageEnemy(enemy, amount, isHeadshot = false, killerDefender = null, b
     state.gold += enemy.type === 'warchief' ? 95 : (enemy.type === 'ram' || enemy.type === 'siegetower' ? 14 : (enemy.type === 'shaman' ? 12 : 2));
     if (killerDefender) {
       grantDefenderXp(killerDefender, isHeadshot ? 45 : 30);
+      const distM = Math.round(killerDefender.pos.distanceTo(enemy.pos));
+      const isPlayer = (killerDefender.id === state.possessedDefenderId);
+      if (isPlayer) {
+        fpsCtrl.streak = (fpsCtrl.streakTimer > 0 ? (fpsCtrl.streak || 0) : 0) + 1;
+        fpsCtrl.streakTimer = 6.5;
+        if (fpsCtrl.streak >= 3) {
+          spawnFloatingText(enemy.pos.clone().add(new THREE.Vector3(0, 3.2, 0)), `${t('ftStreak')} x${fpsCtrl.streak}!`, '#f97316', '16px');
+          grantDefenderXp(killerDefender, 15);
+        }
+        if (isHeadshot && distM >= 28) {
+          spawnFloatingText(enemy.pos.clone().add(new THREE.Vector3(0, 3.7, 0)), `${t('ftLongShot')} ${distM}m!`, '#38bdf8', '16px');
+        }
+        pushKillfeed(`${isHeadshot ? '🎯' : '⚔️'} ${killerDefender.name} → ${enemy.type} (${distM}m)`, isHeadshot ? 'text-amber-300' : 'text-emerald-300');
+      } else if (isHeadshot || enemy.type === 'warchief' || enemy.type === 'ram' || enemy.type === 'sapper') {
+        pushKillfeed(`${isHeadshot ? '🎯' : '⚔️'} ${killerDefender.name} → ${enemy.type}`, 'text-stone-200');
+      }
     }
     enemy.badgeEl.remove();
-    scene.remove(enemy.model.root);
+    if (enemy.type === 'sapper' && !enemy._detonated) {
+      enemy._detonated = true;
+      detonateSapper(enemy, null, killerDefender);
+      scene.remove(enemy.model.root);
+    } else if (enemy.type !== 'ram' && enemy.type !== 'siegetower') {
+      spawnFallingCorpse(enemy.model.root, knockDir);
+    } else {
+      scene.remove(enemy.model.root);
+    }
   }
 }
 
@@ -3949,6 +4115,7 @@ function startWave() {
   spawnQueue.length = 0;
   spawnTimer = 0;
   document.getElementById('wave-report-modal').classList.add('hidden');
+  advanceTutorial(3);
   sfx.horn();
   if (!manualWeatherLock) {
     if (state.wave % 2 === 0) {
@@ -3984,6 +4151,18 @@ function startWave() {
       delay = (i === echelon2) ? 4.0 : 0.24;
     }
     spawnQueue.push({ side, type, delay });
+  }
+  if (state.wave >= 2) {
+    const sapCount = Math.min(4, state.wave);
+    for (let sp = 0; sp < sapCount; sp++) {
+      spawnQueue.push({ side: state.nextWaveSides[sp % state.nextWaveSides.length], type: 'sapper', delay: 0.7 });
+    }
+  }
+  if (state.wave >= 3) {
+    const haCount = Math.min(6, state.wave);
+    for (let ha = 0; ha < haCount; ha++) {
+      spawnQueue.push({ side: state.nextWaveSides[ha % state.nextWaveSides.length], type: 'horsearcher', delay: 0.45 });
+    }
   }
   const ramCount = state.wave >= 5 ? 3 : (state.wave >= 4 ? 2 : (state.wave >= 3 ? 1 : 0));
   for (let r = 0; r < ramCount; r++) {
@@ -4049,6 +4228,8 @@ function getWavePreviewText(waveNum) {
   const parts = [`${total} ${t('prevEnemies')}`];
   const rams = (waveNum >= 5 ? 3 : (waveNum >= 4 ? 2 : (waveNum >= 3 ? 1 : 0)));
   if (rams > 0) parts.push(`${rams} ${rams > 1 ? t('prevRams') : t('prevRam')}`);
+  if (waveNum >= 2) parts.push(t('prevSappers'));
+  if (waveNum >= 3) parts.push(t('prevHorse'));
   if (waveNum >= 4 && waveNum % 2 === 0) parts.push(t('prevTower'));
   if (waveNum % 3 === 0) parts.push(t('prevBoss'));
   if (waveNum >= 3) parts.push(t('prevTreb'));
@@ -4185,6 +4366,57 @@ function launchSortie(wallId) {
   updateUI();
 }
 
+
+function triggerArrowVolley(wallId) {
+  const w = walls[wallId];
+  if (!w || w.volleyCooldown > 0) return;
+  const archers = defenders.filter(d => d.hp > 0 && d.unitClass === 'archer' && (d.wallId === wallId || d.pos.distanceTo(w.pos) < 18));
+  if (archers.length === 0) return;
+
+  // Находим приоритетную цель на этой стороне или ближайшую к стене
+  const sideEnemies = enemies.filter(e => e.hp > 0 && e.sideId === wallId);
+  const pool = sideEnemies.length > 0 ? sideEnemies : enemies.filter(e => e.hp > 0);
+  if (pool.length === 0) return;
+
+  w.volleyCooldown = 18.0;
+  sfx.bowShoot();
+  setTimeout(() => sfx.bowShoot(), 110);
+  spawnFloatingText(w.pos.clone().add(new THREE.Vector3(0, 5.4, 0)), `${t('ftVolley')} (${archers.length})`, '#fbbf24', '18px');
+
+  archers.forEach((def, idx) => {
+    const rank = getRankInfo(def.xp);
+    const dmg = Math.round(34 * (1 + (state.smithyLvl - 1) * 0.35) * rank.dmgMult);
+    for (let k = 0; k < 2; k++) {
+      const target = pool[(idx * 2 + k) % pool.length];
+      const origin = def.pos.clone().add(new THREE.Vector3(0, 1.85, 0));
+      const tPos = target.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.4, 1.2, (Math.random() - 0.5) * 1.4));
+      const dist = Math.max(8, origin.distanceTo(tPos));
+      const ft = dist / 34;
+      const vel = tPos.sub(origin).divideScalar(ft);
+      vel.y += 0.5 * 14.0 * ft;
+      setTimeout(() => fireArrow(origin, vel, true, dmg, def, false), k * 140 + (idx % 4) * 35);
+    }
+  });
+  updateUI();
+}
+
+function repairAllWalls() {
+  let repaired = 0;
+  Object.values(walls).forEach(w => {
+    while (w.hp < w.maxHp && state.wood >= 25 && state.stone >= 10) {
+      state.wood -= 25;
+      state.stone -= 10;
+      w.hp = Math.min(w.maxHp, w.hp + 260);
+      updateWallBreachVisual(w);
+      repaired++;
+    }
+  });
+  if (repaired > 0) {
+    sfx.build();
+    spawnFloatingText(new THREE.Vector3(0, 8, 0), `🔨 +${repaired}`, '#4ade80', '16px');
+    updateUI();
+  }
+}
 
 // =========================================================================
 // КАМЕРА RTS И КОНТРОЛЛЕР BANNERLORD FPS
@@ -4360,6 +4592,13 @@ function enterFirstPerson(defenderId = null) {
   if (!targetDef) targetDef = defenders.find(d => d.hp > 0);
   if (!targetDef) return;
 
+  if (state.paused) {
+    state.paused = false;
+    const pBtn = document.getElementById('btn-pause');
+    if (pBtn) pBtn.textContent = '⏸';
+    const sm = document.getElementById('settings-modal');
+    if (sm) sm.classList.add('hidden');
+  }
   state.mode = 'FPS';
   state.possessedDefenderId = targetDef.id;
   state.selectedDefenderIds = [targetDef.id];
@@ -4370,6 +4609,8 @@ function enterFirstPerson(defenderId = null) {
 
   fpsCtrl.yaw = targetDef.yaw;
   fpsCtrl.pitch = -0.12;
+  camera.position.set(targetDef.pos.x, targetDef.pos.y + 1.85, targetDef.pos.z);
+  camera.rotation.set(fpsCtrl.pitch, fpsCtrl.yaw, 0, 'YXZ');
   fpsCtrl.mouseLeftDown = false;
   fpsCtrl.isCharging = false;
   fpsCtrl.chargeProgress = 0;
@@ -4397,6 +4638,7 @@ function enterFirstPerson(defenderId = null) {
     ? t('fpsBowHint')
     : t('fpsMeleeHint');
 
+  advanceTutorial(0);
   try { canvas.requestPointerLock?.(); } catch (err) {}
   updateUI();
 }
@@ -4991,6 +5233,26 @@ function updateSimulation(dt, elapsed) {
   }
 
   let uiNeedsRefresh = false;
+  if (fpsCtrl.streakTimer > 0) fpsCtrl.streakTimer = Math.max(0, fpsCtrl.streakTimer - dt);
+  if (state.waveActive && !state.paused && sfx.enabled) {
+    drumBeatTimer -= dt;
+    if (drumBeatTimer <= 0) {
+      drumBeatTimer = (state.wave % 3 === 0 || weatherIdx === 4) ? 0.52 : 0.64;
+      sfx.warDrum(drumBeatIndex % 4 === 0);
+      drumBeatIndex++;
+    }
+  }
+  for (let i = fallingCorpses.length - 1; i >= 0; i--) {
+    const fc = fallingCorpses[i];
+    fc.life -= dt;
+    fc.prog = Math.min(1, fc.prog + dt * 3.8);
+    fc.mesh.rotation.x = fc.prog * (Math.PI / 2.05);
+    if (fc.life < 0.7) fc.mesh.scale.setScalar(Math.max(0.05, fc.life / 0.7));
+    if (fc.life <= 0) {
+      scene.remove(fc.mesh);
+      fallingCorpses.splice(i, 1);
+    }
+  }
   if (state.warCryTimer > 0) state.warCryTimer = Math.max(0, state.warCryTimer - dt);
   if (state.voivodeCryCooldown > 0) state.voivodeCryCooldown = Math.max(0, state.voivodeCryCooldown - dt);
 
@@ -5035,6 +5297,10 @@ function updateSimulation(dt, elapsed) {
     updateWallBreachVisual(w);
     if (w.sortieCooldown > 0) {
       w.sortieCooldown = Math.max(0, w.sortieCooldown - dt);
+      uiNeedsRefresh = true;
+    }
+    if (w.volleyCooldown > 0) {
+      w.volleyCooldown = Math.max(0, w.volleyCooldown - dt);
       uiNeedsRefresh = true;
     }
     if (w.gateOpenTimer > 0) {
@@ -5390,6 +5656,27 @@ function updateSimulation(dt, elapsed) {
         e.pos.add(step);
         e.yaw = lerpAngle(e.yaw, Math.atan2(-step.x, -step.z), Math.min(1, dt * 8));
       }
+    } else if (e.type === 'horsearcher') {
+      const ang = Math.atan2(e.pos.z, e.pos.x) + dt * 0.24 * (e.steerSign || 1);
+      const orbitR = 29;
+      const targetOrbit = new THREE.Vector3(Math.cos(ang) * orbitR, 0.05, Math.sin(ang) * orbitR);
+      const toOrb = targetOrbit.sub(e.pos).setY(0);
+      if (toOrb.length() > 0.3) {
+        enemyMoveSpeed = e.speed * speedMult;
+        toOrb.normalize();
+        e.pos.addScaledVector(toOrb, enemyMoveSpeed * dt);
+        e.yaw = lerpAngle(e.yaw, Math.atan2(-toOrb.x, -toOrb.z), Math.min(1, dt * 8));
+      }
+      if (targetDef && minDefDist < 38 && e.cooldown <= 0) {
+        e.cooldown = 2.1;
+        e.attackTimer = e.attackDuration;
+        const origin = e.pos.clone().add(new THREE.Vector3(0, 2.2, 0));
+        const tPos = targetDef.pos.clone().add(new THREE.Vector3(0, 1.3, 0));
+        const ft = minDefDist / 34;
+        const vel = tPos.sub(origin).divideScalar(ft);
+        vel.y += 0.5 * 14.0 * ft;
+        fireArrow(origin, vel, false, e.dmg, null, false);
+      }
     } else if (e.type === 'archer' && targetDef && minDefDist < 36) {
       const tYaw = Math.atan2(-(targetDef.pos.x - e.pos.x), -(targetDef.pos.z - e.pos.z));
       e.yaw = lerpAngle(e.yaw, tYaw, Math.min(1, dt * 8));
@@ -5439,7 +5726,7 @@ function updateSimulation(dt, elapsed) {
           }
         } else {
           targetDef.hitFlinch = 1.0;
-          if (targetDef.id === state.possessedDefenderId) fpsCtrl.camShake = 0.08;
+          if (targetDef.id === state.possessedDefenderId) { fpsCtrl.camShake = 0.08; flashFpsDamageVignette(); }
           spawnHitSparks(targetDef.pos.clone().add(new THREE.Vector3(0, 1.3, 0)), 0xef4444, 6);
         }
         targetDef.hp -= taken;
@@ -5520,6 +5807,13 @@ function updateSimulation(dt, elapsed) {
             spawned.pos.copy(topDrop);
             spawned.onWall = true;
           }
+        } else if (e.type === 'sapper' && !e._detonated) {
+          e._detonated = true;
+          e.hp = 0;
+          e.badgeEl.remove();
+          scene.remove(e.model.root);
+          detonateSapper(e, wall, null);
+          return;
         } else if (e.type === 'ladder' && e.carriedLadder) {
           e.model.root.remove(e.carriedLadder);
           e.carriedLadder = null;
@@ -5712,6 +6006,7 @@ function updateSimulation(dt, elapsed) {
             stickArrowInPlayerShield();
           }
           d.hp -= dmg;
+          if (d.id === state.possessedDefenderId && dmg > 0) flashFpsDamageVignette();
           a.stuck = true;
           if (d.hp <= 0) handleDefenderDeath(d);
           break;
@@ -5941,6 +6236,7 @@ function updateUI() {
     document.getElementById('btn-upgrade-wall').disabled = true;
     const spBtn = document.getElementById('btn-build-spikes'); if (spBtn) spBtn.disabled = true;
     const soBtn = document.getElementById('btn-sortie'); if (soBtn) soBtn.disabled = true;
+    const voBtn = document.getElementById('btn-volley'); if (voBtn) voBtn.disabled = true;
 
     if (tw.hasBallista) {
       bCost.textContent = t('built');
@@ -5976,6 +6272,14 @@ function updateUI() {
       const hasInf = aliveDefs.some(d => d.unitClass !== 'archer' && (d.wallId === w.id || d.pos.distanceTo(w.pos) < 18));
       soCdEl.textContent = w.sortieCooldown > 0 ? `${Math.ceil(w.sortieCooldown)}${t('sec')}` : (hasInf ? t('ready') : t('noInf'));
       soBtnEl.disabled = (w.sortieCooldown > 0 || !hasInf);
+    }
+    const voCdEl = document.getElementById('ui-volley-cd');
+    const voBtnEl = document.getElementById('btn-volley');
+    if (voCdEl && voBtnEl) {
+      const hasArch = aliveDefs.some(d => d.unitClass === 'archer' && (d.wallId === w.id || d.pos.distanceTo(w.pos) < 18));
+      const hasEn = enemies.some(e => e.hp > 0);
+      voCdEl.textContent = w.volleyCooldown > 0 ? `${Math.ceil(w.volleyCooldown)}${t('sec')}` : (hasArch ? t('ready') : t('noArch'));
+      voBtnEl.disabled = (w.volleyCooldown > 0 || !hasArch || !hasEn);
     }
 
     if (w.hasBallista) {
@@ -6636,6 +6940,7 @@ function handleHostReceive(conn, msg) {
     else if (msg.action === 'spikes') buildWallSpikes(msg.wallId);
     else if (msg.action === 'ballista') buildWallBallista(msg.wallId, !msg.towerId, msg.towerId || null);
     else if (msg.action === 'sortie') launchSortie(msg.wallId);
+    else if (msg.action === 'volley') triggerArrowVolley(msg.wallId);
   } else if (msg.type === 'CMD_ORDER') {
     const targets = defenders.filter(d => d.hp > 0 && msg.ids.includes(d.id));
     targets.forEach(d => { d.order = msg.order; });
@@ -7031,6 +7336,7 @@ function startGameFromMenu() {
   if (mm) mm.classList.add('sm:block');
 
   sfx.order();
+  updateTutorialBanner();
   updateUI();
 }
 
@@ -7407,6 +7713,42 @@ document.getElementById('btn-up-armory').onclick = () => {
 
 document.getElementById('btn-repair-keep').onclick = repairKeep;
 document.getElementById('btn-build-spikes').onclick = () => net.role === 'CLIENT' ? sendToHost({ type: 'CMD_WALL', action: 'spikes', wallId: state.selectedWallId }) : buildWallSpikes(state.selectedWallId);
+// Мини-обучение (3 шага)
+let tutorialStep = safeStorageGet('tverdynya_tut_done_v1') === '1' ? 0 : 1;
+function updateTutorialBanner() {
+  const banner = document.getElementById('tutorial-banner');
+  const txt = document.getElementById('tutorial-text');
+  if (!banner || !txt) return;
+  if (state.inMenu || tutorialStep === 0) {
+    banner.classList.add('hidden');
+    return;
+  }
+  banner.classList.remove('hidden');
+  txt.textContent = t('tut' + tutorialStep);
+}
+function advanceTutorial(toStep) {
+  if (tutorialStep === 0) return;
+  if (toStep === 0) {
+    tutorialStep = 0;
+    safeStorageSet('tverdynya_tut_done_v1', '1');
+  } else if (toStep > tutorialStep) {
+    tutorialStep = toStep;
+  }
+  updateTutorialBanner();
+}
+document.getElementById('btn-close-tutorial').onclick = () => advanceTutorial(0);
+
+document.getElementById('btn-volley').onclick = () => net.role === 'CLIENT' ? sendToHost({ type: 'CMD_WALL', action: 'volley', wallId: state.selectedWallId }) : triggerArrowVolley(state.selectedWallId);
+document.getElementById('btn-repair-all-walls').onclick = repairAllWalls;
+document.getElementById('btn-sel-archers').onclick = () => {
+  state.selectedDefenderIds = defenders.filter(d => d.hp > 0 && d.unitClass === 'archer').map(d => d.id);
+  updateSelectionVisuals(); updateUI(); sfx.order();
+};
+document.getElementById('btn-sel-melee').onclick = () => {
+  state.selectedDefenderIds = defenders.filter(d => d.hp > 0 && d.unitClass !== 'archer').map(d => d.id);
+  updateSelectionVisuals(); updateUI(); sfx.order();
+};
+
 document.getElementById('btn-sortie').onclick = () => net.role === 'CLIENT' ? sendToHost({ type: 'CMD_WALL', action: 'sortie', wallId: state.selectedWallId }) : launchSortie(state.selectedWallId);
 document.getElementById('btn-hire-spearman').onclick = () => {
   if (net.role === 'CLIENT') {
@@ -7718,6 +8060,10 @@ function applyLanguage(lang) {
     ['#btn-build-ballista div:first-child', 'btnBallista'],
     ['#btn-build-spikes div:first-child', 'btnSpikes'],
     ['#btn-sortie div:first-child', 'btnSortie'],
+    ['#btn-volley div:first-child', 'btnVolley'],
+    ['#btn-sel-archers', 'selArchers'],
+    ['#btn-sel-melee', 'selMelee'],
+    ['#btn-repair-all-walls', 'repAllWalls'],
     ['#btn-hire-archer div:first-child', 'archer'],
     ['#btn-hire-swordsman div:first-child', 'swordsman'],
     ['#btn-hire-spearman div:first-child', 'spearman'],
@@ -7813,6 +8159,7 @@ function applyLanguage(lang) {
 
   renderCoopSlots();
   renderLeaderboard();
+  updateTutorialBanner();
   updateUI();
 }
 
