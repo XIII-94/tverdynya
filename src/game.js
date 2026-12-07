@@ -1,7 +1,7 @@
 import { sfx } from './audio.js';
 import { currentLang, t, setCurrentLang } from './i18n.js';
 import {
-  RANKS, SLAVIC_NAMES, WALL_CONFIGS, TOWER_CONFIGS, WEATHER_MODES,
+  RANKS, SLAVIC_NAMES, SIDE_COLORS, WALL_CONFIGS, TOWER_CONFIGS, WEATHER_MODES,
   state, spawnQueue, trebuchetShots, trebuchetTimer, setTrebuchetTimer
 } from './config.js';
 import {
@@ -10,7 +10,8 @@ import {
 } from './vkplay.js';
 import {
   net, bindCoopContext, renderCoopSlots, startCoopHost, joinCoopRoom,
-  disconnectCoop, broadcastCoop, sendToHost, netTick
+  disconnectCoop, broadcastCoop, sendToHost, netTick,
+  canControlWall, canControlDefender, getWalletForSide, getMyControlledWalls, syncHostPersonalHud
 } from './coop.js';
 
 const LANG_STORAGE_KEY = 'tverdynya_lang_v1';
@@ -1528,15 +1529,16 @@ const blackBodyMat = new THREE.MeshStandardMaterial({
   metalness: 0.1
 });
 
-function createStickmanModel(isAlly, unitClass, armorLvl = 1, weaponLvl = 1) {
+function createStickmanModel(isAlly, unitClass, armorLvl = 1, weaponLvl = 1, ownerSide = null) {
   const root = new THREE.Group();
   const scale = unitClass === 'warchief' ? 1.45 : (unitClass === 'voivode' ? 1.2 : (unitClass === 'shield' ? 1.07 : 1.0));
   root.scale.setScalar(scale);
 
+  const factionHex = (isAlly && ownerSide && SIDE_COLORS[ownerSide]) ? SIDE_COLORS[ownerSide].hex : (isAlly ? (unitClass === 'voivode' ? 0xfacc15 : 0x2563eb) : 0xdc2626);
   const baseRing = new THREE.Mesh(
     new THREE.CylinderGeometry(0.55, 0.55, 0.06, 16),
     new THREE.MeshBasicMaterial({
-      color: isAlly ? (unitClass === 'voivode' ? 0xfacc15 : 0x2563eb) : 0xdc2626,
+      color: factionHex,
       transparent: true,
       opacity: 0.65
     })
@@ -1620,7 +1622,7 @@ function createStickmanModel(isAlly, unitClass, armorLvl = 1, weaponLvl = 1) {
 
   // Плащ (или колчан лучника)
   const cloakColor = isAlly
-    ? (unitClass === 'voivode' ? 0xd97706 : 0x1e3a8a)
+    ? (ownerSide && SIDE_COLORS[ownerSide] ? SIDE_COLORS[ownerSide].hex : (unitClass === 'voivode' ? 0xd97706 : 0x1e3a8a))
     : (unitClass === 'shaman' ? 0x6b21a8 : 0x7f1d1d);
   const cloak = new THREE.Mesh(
     new THREE.BoxGeometry(0.48, 0.86, 0.07),
@@ -1861,7 +1863,7 @@ function createStickmanModel(isAlly, unitClass, armorLvl = 1, weaponLvl = 1) {
     rightLeg.position.y += 0.4;
   }
 
-  return { root, torso, leftLeg, rightLeg, rightArm, leftArm, helmetGroup, head, baseRing, selectRing };
+  return { root, torso, leftLeg, rightLeg, rightArm, leftArm, cloak, helmetGroup, head, baseRing, selectRing };
 }
 
 function createRamModel() {
@@ -2453,7 +2455,7 @@ function getRankInfo(xp) {
   return { ...base, name: Array.isArray(locNames) ? (locNames[idx] || base.name) : base.name };
 }
 
-function hireDefender(wallId, unitClass) {
+function hireDefender(wallId, unitClass, explicitOwner = null) {
   const wall = walls[wallId];
   if (!wall) return null;
   const slotIdx = wall.occupants.findIndex(o => o === null);
@@ -2461,7 +2463,8 @@ function hireDefender(wallId, unitClass) {
 
   const id = nextEntityId++;
   const name = unitClass === 'voivode' ? 'Воевода Святослав' : SLAVIC_NAMES[(id * 7) % SLAVIC_NAMES.length];
-  const model = createStickmanModel(true, unitClass, state.armoryLvl, state.smithyLvl);
+  const resolvedOwner = explicitOwner || (net.role !== 'SOLO' ? (net.wallAssignment[wallId] || wallId) : wallId);
+  const model = createStickmanModel(true, unitClass, state.armoryLvl, state.smithyLvl, resolvedOwner);
 
   const localPos = wall.localSlots[slotIdx].clone();
   const worldPos = localPos.applyAxisAngle(new THREE.Vector3(0, 1, 0), wall.rotY).add(wall.pos);
@@ -2491,7 +2494,7 @@ function hireDefender(wallId, unitClass) {
   const maxShieldHp = Math.round(140 * (1 + (state.armoryLvl - 1) * 0.45));
 
   const defender = {
-    id, name, unitClass, wallId, slotIdx,
+    id, name, unitClass, wallId, ownerSide: resolvedOwner, slotIdx,
     homePos: worldPos.clone(),
     targetPos: worldPos.clone(),
     waypoints: [],
@@ -2522,6 +2525,24 @@ function hireDefender(wallId, unitClass) {
   return defender;
 }
 
+
+function updateDefenderFactionColor(def) {
+  if (!def || !def.model) return;
+  const key = def.ownerSide || def.wallId;
+  const hex = (SIDE_COLORS[key] || SIDE_COLORS.north).hex;
+  if (def.model.baseRing && def.model.baseRing.material) def.model.baseRing.material.color.setHex(hex);
+  if (def.model.cloak && def.model.cloak.material) def.model.cloak.material.color.setHex(hex);
+}
+
+function triggerHelpPing(wallId, senderName) {
+  const w = walls[wallId];
+  if (!w) return;
+  state.helpPings = state.helpPings.filter(p => p.wallId !== wallId);
+  state.helpPings.push({ wallId, x: w.pos.x, z: w.pos.z, until: performance.now() + 10000 });
+  sfx.horn();
+  spawnFloatingText(w.pos.clone().add(new THREE.Vector3(0, 6.2, 0)), `🆘 ${senderName}: ПОДМОГА!`, '#f87171', '18px');
+}
+
 function updateSelectionVisuals() {
   defenders.forEach(d => {
     if (d.model.selectRing) {
@@ -2535,7 +2556,7 @@ function rebuildDefenderVisuals(def) {
   const oldRot = def.model.root.rotation.y;
   scene.remove(def.model.root);
 
-  const newModel = createStickmanModel(true, def.unitClass, state.armoryLvl, state.smithyLvl);
+  const newModel = createStickmanModel(true, def.unitClass, state.armoryLvl, state.smithyLvl, def.ownerSide || def.wallId);
   newModel.root.position.copy(oldPos);
   newModel.root.rotation.y = oldRot;
   newModel.root.add(def.hitMesh);
@@ -2887,9 +2908,21 @@ function damageEnemy(enemy, amount, isHeadshot = false, killerDefender = null, b
     enemy.hp = 0;
     state.kills++;
     state.waveKills++;
-    state.wood += enemy.type === 'warchief' ? 80 : (enemy.type === 'ram' || enemy.type === 'siegetower' ? 14 : 2);
-    state.stone += enemy.type === 'warchief' ? 60 : (enemy.type === 'ram' || enemy.type === 'siegetower' ? 10 : 1);
-    state.gold += enemy.type === 'warchief' ? 95 : (enemy.type === 'ram' || enemy.type === 'siegetower' ? 14 : (enemy.type === 'shaman' ? 12 : 2));
+    const kw = enemy.type === 'warchief' ? 80 : (enemy.type === 'ram' || enemy.type === 'siegetower' ? 14 : 2);
+    const ks = enemy.type === 'warchief' ? 60 : (enemy.type === 'ram' || enemy.type === 'siegetower' ? 10 : 1);
+    const kg = enemy.type === 'warchief' ? 95 : (enemy.type === 'ram' || enemy.type === 'siegetower' ? 14 : (enemy.type === 'shaman' ? 12 : 2));
+    if (net.role === 'HOST') {
+      const trW = Math.floor(kw * 0.4), trS = Math.floor(ks * 0.4), trG = Math.floor(kg * 0.4);
+      state.treasury.wood += trW; state.treasury.stone += trS; state.treasury.gold += trG;
+      const wSide = killerDefender ? (killerDefender.ownerSide || killerDefender.wallId) : enemy.sideId;
+      const wallet = getWalletForSide(wSide) || net.wallets[net.mySide];
+      if (wallet) {
+        wallet.wood += (kw - trW); wallet.stone += (ks - trS); wallet.gold += (kg - trG);
+      }
+      syncHostPersonalHud();
+    } else {
+      state.wood += kw; state.stone += ks; state.gold += kg;
+    }
     if (killerDefender) {
       grantDefenderXp(killerDefender, isHeadshot ? 45 : 30);
       const distM = Math.round(killerDefender.pos.distanceTo(enemy.pos));
@@ -3022,12 +3055,15 @@ function startWave() {
 function upgradeWall(wallId) {
   const w = walls[wallId];
   if (!w || w.level >= 3) return;
+  const wallet = getWalletForSide(wallId);
+  if (!wallet) return;
   const woodCost = w.level === 1 ? 90 : 160;
   const stoneCost = w.level === 1 ? 60 : 130;
-  if (state.wood < woodCost || state.stone < stoneCost) return;
+  if (wallet.wood < woodCost || wallet.stone < stoneCost) return;
 
-  state.wood -= woodCost;
-  state.stone -= stoneCost;
+  wallet.wood -= woodCost;
+  wallet.stone -= stoneCost;
+  syncHostPersonalHud();
   w.level++;
   w.maxHp = w.level === 2 ? 1050 : 1750;
   w.hp = w.maxHp;
@@ -3107,22 +3143,27 @@ function refillWallGarrison(wallId) {
 
 function repairWall(wallId) {
   const w = walls[wallId];
-  if (!w || w.hp >= w.maxHp || state.wood < 25 || state.stone < 10) return;
-  state.wood -= 25;
-  state.stone -= 10;
+  const wallet = getWalletForSide(wallId);
+  if (!w || !wallet || w.hp >= w.maxHp || wallet.wood < 25 || wallet.stone < 10) return;
+  wallet.wood -= 25;
+  wallet.stone -= 10;
+  syncHostPersonalHud();
   w.hp = Math.min(w.maxHp, w.hp + 260);
   updateWallBreachVisual(w);
   sfx.build();
   updateUI();
 }
 
-function buildWallBallista(wallId, forceWall = false, explicitTowerId = null) {
+function buildWallBallista(wallId, forceWall = false, explicitTowerId = null, explicitOwner = null) {
   const targetTowerId = forceWall ? null : (explicitTowerId || state.selectedTowerId);
+  const wallet = explicitOwner ? (net.wallets[explicitOwner] || state) : getWalletForSide(wallId);
+  if (!wallet) return;
   if (targetTowerId) {
     const t = towers[targetTowerId];
-    if (!t || t.hasBallista || state.wood < 75 || state.stone < 45) return;
-    state.wood -= 75;
-    state.stone -= 45;
+    if (!t || t.hasBallista || wallet.wood < 75 || wallet.stone < 45) return;
+    wallet.wood -= 75;
+    wallet.stone -= 45;
+    syncHostPersonalHud();
     t.hasBallista = true;
     t.ballistaGroup.visible = true;
     sfx.build();
@@ -3132,9 +3173,10 @@ function buildWallBallista(wallId, forceWall = false, explicitTowerId = null) {
   }
   const w = walls[wallId];
   if (!w || w.hasBallista || w.level < 2) return;
-  if (state.wood < 80 || state.stone < 50) return;
-  state.wood -= 80;
-  state.stone -= 50;
+  if (wallet.wood < 80 || wallet.stone < 50) return;
+  wallet.wood -= 80;
+  wallet.stone -= 50;
+  syncHostPersonalHud();
   w.hasBallista = true;
   w.ballistaGroup.visible = true;
   sfx.build();
@@ -3142,11 +3184,15 @@ function buildWallBallista(wallId, forceWall = false, explicitTowerId = null) {
   updateUI();
 }
 
+function getTreasuryBank() {
+  return net.role === 'SOLO' ? state : state.treasury;
+}
 function repairKeep() {
   if (net.role === 'CLIENT') { sendToHost({ type: 'CMD_UPGRADE', target: 'keep' }); return; }
-  if (state.keepHp >= state.maxKeepHp || state.wood < 60 || state.stone < 40) return;
-  state.wood -= 60;
-  state.stone -= 40;
+  const bank = getTreasuryBank();
+  if (state.keepHp >= state.maxKeepHp || bank.wood < 60 || bank.stone < 40) return;
+  bank.wood -= 60;
+  bank.stone -= 40;
   state.keepHp = Math.min(state.maxKeepHp, state.keepHp + 250);
   sfx.build();
   spawnFloatingText(new THREE.Vector3(0, 9, 0), '🏰 ТЕРЕМ УКРЕПЛЁН! +250 ХП', '#4ade80', '16px');
@@ -3155,9 +3201,11 @@ function repairKeep() {
 
 function buildWallSpikes(wallId) {
   const w = walls[wallId];
-  if (!w || w.spikesHp >= w.spikesMaxHp || state.wood < 55 || state.stone < 25) return;
-  state.wood -= 55;
-  state.stone -= 25;
+  const wallet = getWalletForSide(wallId);
+  if (!w || !wallet || w.spikesHp >= w.spikesMaxHp || wallet.wood < 55 || wallet.stone < 25) return;
+  wallet.wood -= 55;
+  wallet.stone -= 25;
+  syncHostPersonalHud();
   w.spikesHp = w.spikesMaxHp;
   w.spikesGroup.visible = true;
   sfx.build();
@@ -3238,24 +3286,35 @@ function triggerArrowVolley(wallId) {
   updateUI();
 }
 
-function repairAllWalls() {
-  if (net.role === 'CLIENT') { sendToHost({ type: 'CMD_UPGRADE', target: 'all_walls' }); return; }
+function repairAllWallsForOwner(ownerKey) {
   let repaired = 0;
-  Object.values(walls).forEach(w => {
-    while (w.hp < w.maxHp && state.wood >= 25 && state.stone >= 10) {
-      state.wood -= 25;
-      state.stone -= 10;
+  const wallet = net.role === 'SOLO' ? state : (net.wallets[ownerKey] || state);
+  const owned = net.role === 'SOLO'
+    ? Object.keys(walls)
+    : Object.keys(net.wallAssignment).filter(wid => net.wallAssignment[wid] === ownerKey);
+  owned.forEach(wid => {
+    const w = walls[wid];
+    while (w && w.hp < w.maxHp && wallet.wood >= 25 && wallet.stone >= 10) {
+      wallet.wood -= 25;
+      wallet.stone -= 10;
       w.hp = Math.min(w.maxHp, w.hp + 260);
       updateWallBreachVisual(w);
       repaired++;
     }
   });
+  syncHostPersonalHud();
   if (repaired > 0) {
     sfx.build();
     spawnFloatingText(new THREE.Vector3(0, 8, 0), `🔨 +${repaired}`, '#4ade80', '16px');
     updateUI();
   }
 }
+
+function repairAllWalls() {
+  if (net.role === 'CLIENT') { sendToHost({ type: 'CMD_UPGRADE', target: 'all_walls' }); return; }
+  repairAllWallsForOwner(net.mySide);
+}
+
 
 // =========================================================================
 // КАМЕРА RTS И КОНТРОЛЛЕР BANNERLORD FPS
@@ -3427,8 +3486,8 @@ function stickArrowInPlayerShield() {
 
 function enterFirstPerson(defenderId = null) {
   const fallbackId = state.selectedDefenderIds.length > 0 ? state.selectedDefenderIds[0] : null;
-  let targetDef = defenders.find(d => d.id === (defenderId || fallbackId) && d.hp > 0);
-  if (!targetDef) targetDef = defenders.find(d => d.hp > 0 && !net.remotePeers.some(p => p.defId === d.id));
+  let targetDef = defenders.find(d => d.id === (defenderId || fallbackId) && d.hp > 0 && canControlDefender(d));
+  if (!targetDef) targetDef = defenders.find(d => d.hp > 0 && canControlDefender(d) && !net.remotePeers.some(p => p.defId === d.id));
   if (!targetDef) return;
 
   if (state.paused) {
@@ -3995,7 +4054,35 @@ function updateFPSPlayer(dt, elapsed) {
     }
 }
 
+
+let botTickTimer = 0;
+function updateBotGovernor(dt) {
+  if (net.role !== 'HOST' || !state.botWalls || state.botWalls.length === 0) return;
+  botTickTimer -= dt;
+  if (botTickTimer > 0) return;
+  botTickTimer = 2.0;
+
+  state.botWalls.forEach(wid => {
+    const w = walls[wid];
+    if (!w) return;
+    if (w.hp < w.maxHp * 0.65) {
+      w.hp = Math.min(w.maxHp, w.hp + 95);
+      updateWallBreachVisual(w);
+    }
+    const occ = w.occupants.filter(o => o !== null).length;
+    if (!state.waveActive && occ < 9) {
+      hireDefender(wid, occ % 2 === 0 ? 'archer' : 'swordsman', 'BOT');
+    }
+    if (state.waveActive) {
+      const nearEnemies = enemies.filter(e => e.hp > 0 && e.sideId === wid && e.pos.distanceTo(w.pos) < 26);
+      if (nearEnemies.length >= 4 && w.volleyCooldown <= 0) triggerArrowVolley(wid);
+      if (nearEnemies.some(e => e.type === 'ram') && w.sortieCooldown <= 0) launchSortie(wid);
+    }
+  });
+}
+
 function updateSimulation(dt, elapsed) {
+  updateBotGovernor(dt);
   const curW = WEATHER_MODES[weatherIdx];
   if (rainLines.visible) {
     const posArr = rainGeo.attributes.position.array;
@@ -4888,9 +4975,26 @@ function updateSimulation(dt, elapsed) {
     const rewardWood = 75 + (state.ecoLvl - 1) * 55 + state.wave * 18;
     const rewardStone = 55 + (state.ecoLvl - 1) * 40 + state.wave * 14;
     const rewardGold = 65 + (state.ecoLvl - 1) * 35 + state.wave * 20;
-    state.wood += rewardWood;
-    state.stone += rewardStone;
-    state.gold += rewardGold;
+    if (net.role === 'HOST') {
+      const trW = Math.round(rewardWood * 0.4);
+      const trS = Math.round(rewardStone * 0.4);
+      const trG = Math.round(rewardGold * 0.4);
+      state.treasury.wood += trW;
+      state.treasury.stone += trS;
+      state.treasury.gold += trG;
+      const pCount = Math.max(1, net.players.length);
+      const pW = Math.round((rewardWood - trW) / pCount) + 25;
+      const pS = Math.round((rewardStone - trS) / pCount) + 15;
+      const pG = Math.round((rewardGold - trG) / pCount) + 25;
+      Object.values(net.wallets).forEach(w => {
+        w.wood += pW; w.stone += pS; w.gold += pG;
+      });
+      syncHostPersonalHud();
+    } else {
+      state.wood += rewardWood;
+      state.stone += rewardStone;
+      state.gold += rewardGold;
+    }
     state.wave++;
     planNextWave();
 
@@ -5034,33 +5138,48 @@ function updateUI() {
     startBtn.disabled = false;
   }
 
+  const isCoop = net.role !== 'SOLO';
+  const bank = getTreasuryBank();
+  const trHud = document.getElementById('ui-treasury-hud');
+  const donateBtn = document.getElementById('btn-donate-treasury');
+  if (trHud) trHud.classList.toggle('hidden', !isCoop);
+  if (donateBtn) {
+    donateBtn.classList.toggle('hidden', !isCoop);
+    donateBtn.disabled = (state.wood < 25 || state.stone < 20 || state.gold < 25);
+  }
+  if (isCoop) {
+    document.getElementById('ui-tr-wood').textContent = state.treasury.wood;
+    document.getElementById('ui-tr-stone').textContent = state.treasury.stone;
+    document.getElementById('ui-tr-gold').textContent = state.treasury.gold;
+  }
+
   const smCost = state.smithyLvl === 1 ? 90 : (state.smithyLvl === 2 ? 170 : 170 + (state.smithyLvl - 2) * 110);
   document.getElementById('ui-smithy-lvl').textContent = `${t('lvl')}${state.smithyLvl}`;
   document.getElementById('ui-smithy-desc').textContent = `${t('dmgDesc')}: +${(state.smithyLvl - 1) * 35}%${state.smithyLvl >= 3 ? t('fireTag') : ''}`;
   document.getElementById('cost-smithy').textContent = `${smCost}👑`;
-  document.getElementById('btn-up-smithy').disabled = (state.gold < smCost);
+  document.getElementById('btn-up-smithy').disabled = (bank.gold < smCost);
 
   const arCost = state.armoryLvl === 1 ? 90 : (state.armoryLvl === 2 ? 170 : 170 + (state.armoryLvl - 2) * 110);
   document.getElementById('ui-armory-lvl').textContent = `${t('lvl')}${state.armoryLvl}`;
   document.getElementById('ui-armory-desc').textContent = `${t('hpShDesc')}: +${(state.armoryLvl - 1) * 40}%`;
   document.getElementById('cost-armory').textContent = `${arCost}👑`;
-  document.getElementById('btn-up-armory').disabled = (state.gold < arCost);
+  document.getElementById('btn-up-armory').disabled = (bank.gold < arCost);
 
   const rkBtn = document.getElementById('btn-repair-keep');
-  if (rkBtn) rkBtn.disabled = (state.keepHp >= state.maxKeepHp || state.wood < 60 || state.stone < 40);
+  if (rkBtn) rkBtn.disabled = (state.keepHp >= state.maxKeepHp || bank.wood < 60 || bank.stone < 40);
 
   const ecoW = state.ecoLvl === 1 ? 70 : 130;
   const ecoS = state.ecoLvl === 1 ? 50 : 100;
   document.getElementById('ui-eco-lvl').textContent = `${t('lvl')}${state.ecoLvl}`;
   document.getElementById('ui-eco-desc').textContent = `${t('incomeDesc')}: +${75 + (state.ecoLvl - 1) * 55}🪵 +${55 + (state.ecoLvl - 1) * 40}🪨 +${65 + (state.ecoLvl - 1) * 35}👑`;
   document.getElementById('cost-eco').textContent = state.ecoLvl >= 3 ? t('max') : `${ecoW}🪵 ${ecoS}🪨`;
-  document.getElementById('btn-up-eco').disabled = (state.ecoLvl >= 3 || state.wood < ecoW || state.stone < ecoS);
+  document.getElementById('btn-up-eco').disabled = (state.ecoLvl >= 3 || bank.wood < ecoW || bank.stone < ecoS);
 
   const medCost = state.medLvl === 1 ? 75 : 145;
   document.getElementById('ui-med-lvl').textContent = `${t('lvl')}${state.medLvl}`;
   document.getElementById('ui-med-desc').textContent = `${t('healDesc')}: ${35 + (state.medLvl - 1) * 25}% HP`;
   document.getElementById('cost-med').textContent = state.medLvl >= 3 ? t('max') : `${medCost}👑`;
-  document.getElementById('btn-up-med').disabled = (state.medLvl >= 3 || state.gold < medCost);
+  document.getElementById('btn-up-med').disabled = (state.medLvl >= 3 || bank.gold < medCost);
 
   const w = walls[state.selectedWallId];
   const wallTitles = t('wallTitles');
@@ -5141,14 +5260,35 @@ function updateUI() {
     document.getElementById('ui-wall-slots').textContent = `${occCount}/18`;
     const refillBtn = document.getElementById('btn-refill-wall');
     if (refillBtn) refillBtn.disabled = (occCount >= 18 || (state.wood < 15 && state.gold < 12));
-    document.getElementById('btn-hire-archer').disabled = (occCount >= 18 || state.wood < 25 || state.gold < 12);
-    document.getElementById('btn-hire-swordsman').disabled = (occCount >= 18 || state.wood < 15 || state.gold < 18);
-    const hsp = document.getElementById('btn-hire-spearman');
-    if (hsp) hsp.disabled = (occCount >= 18 || state.wood < 20 || state.gold < 24);
+    const ownWall = canControlWall(w.id);
+    const ownerEl = document.getElementById('ui-wall-owner');
+    const pingBtn = document.getElementById('btn-ping-help');
+    if (ownerEl) {
+      ownerEl.classList.toggle('hidden', !isCoop);
+      if (isCoop) {
+        const ownerKey = net.wallAssignment[w.id];
+        const col = SIDE_COLORS[ownerKey === 'BOT' ? 'bot' : (ownerKey || w.id)] || SIDE_COLORS.bot;
+        const oName = state.wallOwners[w.id] || 'Союзник';
+        ownerEl.textContent = ownWall ? `${col.dot} Ваша стена (${oName})` : `${col.dot} Стена: ${oName} (только просмотр)`;
+      }
+    }
+    if (pingBtn) pingBtn.classList.toggle('hidden', !(isCoop && ownWall));
 
-    const hasVoivode = aliveDefs.some(d => d.unitClass === 'voivode');
-    document.getElementById('ui-voivode-cost').textContent = hasVoivode ? t('inRanks') : '140👑';
-    document.getElementById('btn-hire-voivode').disabled = (occCount >= 18 || hasVoivode || state.gold < 140);
+    if (!ownWall) {
+      ['btn-repair-wall','btn-upgrade-wall','btn-build-ballista','btn-build-spikes','btn-sortie','btn-volley','btn-refill-wall','btn-hire-archer','btn-hire-swordsman','btn-hire-spearman','btn-hire-voivode'].forEach(bid => {
+        const el = document.getElementById(bid);
+        if (el) el.disabled = true;
+      });
+    } else {
+      document.getElementById('btn-hire-archer').disabled = (occCount >= 18 || state.wood < 25 || state.gold < 12);
+      document.getElementById('btn-hire-swordsman').disabled = (occCount >= 18 || state.wood < 15 || state.gold < 18);
+      const hsp = document.getElementById('btn-hire-spearman');
+      if (hsp) hsp.disabled = (occCount >= 18 || state.wood < 20 || state.gold < 24);
+
+      const hasVoivode = aliveDefs.some(d => d.unitClass === 'voivode' && canControlDefender(d));
+      document.getElementById('ui-voivode-cost').textContent = hasVoivode ? t('inRanks') : '140👑';
+      document.getElementById('btn-hire-voivode').disabled = (occCount >= 18 || hasVoivode || state.gold < 140);
+    }
   }
 
   const singlePanel = document.getElementById('single-unit-panel');
@@ -5296,18 +5436,37 @@ function updateMinimap() {
     }
   }
 
-  // Защитники
+  // Защитники в цветах своих фракций
   for (const d of defenders) {
     if (d.hp <= 0) continue;
     const dx = half + d.pos.x * scale;
     const dz = half + d.pos.z * scale;
     const isHero = d.id === state.possessedDefenderId;
     const isPeer = Boolean(net.remotePeers && net.remotePeers.some(p => p.defId === d.id));
-    ctx.fillStyle = isHero ? '#facc15' : (isPeer ? '#c084fc' : (state.selectedDefenderIds.includes(d.id) ? '#34d399' : '#38bdf8'));
+    const fCol = SIDE_COLORS[d.ownerSide || d.wallId]?.css || '#38bdf8';
+    ctx.fillStyle = state.selectedDefenderIds.includes(d.id) ? '#ffffff' : fCol;
     ctx.beginPath();
-    ctx.arc(dx, dz, (isHero || isPeer) ? 2.9 : 1.7, 0, Math.PI * 2);
+    ctx.arc(dx, dz, (isHero || isPeer) ? 3.1 : 1.8, 0, Math.PI * 2);
     ctx.fill();
+    if (isHero || isPeer) {
+      ctx.strokeStyle = isHero ? '#facc15' : '#ffffff';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
   }
+  // Маяки подмоги
+  const nowMs = performance.now();
+  state.helpPings = (state.helpPings || []).filter(p => p.until > nowMs);
+  state.helpPings.forEach(p => {
+    const px = half + p.x * scale;
+    const pz = half + p.z * scale;
+    const r = 4 + (Math.sin(nowMs * 0.012) * 0.5 + 0.5) * 4;
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(px, pz, r, 0, Math.PI * 2);
+    ctx.stroke();
+  });
 
   const alertEl = document.getElementById('minimap-alert');
   if (alertEl) {
@@ -5619,12 +5778,14 @@ function startGameFromMenu() {
   const nameVal = document.getElementById('menu-player-name')?.value;
   if (nameVal) setPlayerName(nameVal);
 
-  const diff = parseFloat(document.getElementById('menu-difficulty')?.value || '1.0');
-  state.difficultyMult = diff;
-  if (diff > 1.1) {
-    state.wood = 300; state.stone = 200; state.gold = 240;
-  } else if (diff < 0.9) {
-    state.wood = 560; state.stone = 380; state.gold = 460;
+  if (net.role !== 'CLIENT') {
+    const diff = parseFloat(document.getElementById('menu-difficulty')?.value || '1.0');
+    state.difficultyMult = diff;
+    if (diff > 1.1) {
+      state.wood = 300; state.stone = 200; state.gold = 240;
+    } else if (diff < 0.9) {
+      state.wood = 560; state.stone = 380; state.gold = 460;
+    }
   }
 
   const wIdx = parseInt(document.getElementById('menu-weather')?.value || '0', 10);
@@ -5659,7 +5820,7 @@ window.addEventListener('keydown', e => {
   }
   if (e.code === 'Tab' && state.mode === 'FPS') {
     e.preventDefault();
-    const alive = defenders.filter(d => d.hp > 0);
+    const alive = defenders.filter(d => d.hp > 0 && canControlDefender(d));
     if (alive.length > 1) {
       const idx = alive.findIndex(d => d.id === state.possessedDefenderId);
       const next = alive[(idx + 1) % alive.length];
@@ -5749,7 +5910,7 @@ window.addEventListener('mouseup', e => {
 
         const newlySelected = [];
         defenders.forEach(def => {
-          if (def.hp <= 0) return;
+          if (def.hp <= 0 || !canControlDefender(def)) return;
           const proj = def.pos.clone().add(new THREE.Vector3(0, 1.2, 0)).project(camera);
           if (proj.z > 1) return;
           const sx = (proj.x * 0.5 + 0.5) * window.innerWidth;
@@ -5775,7 +5936,7 @@ window.addEventListener('mouseup', e => {
         const hits = raycaster.intersectObjects(clickableMeshes, false);
         if (hits.length > 0) {
           const data = hits[0].object.userData;
-          if (data.type === 'defender') {
+          if (data.type === 'defender' && canControlDefender(defenders.find(d => d.id === data.defenderId))) {
             if (e.shiftKey) {
               const idx = state.selectedDefenderIds.indexOf(data.defenderId);
               if (idx === -1) state.selectedDefenderIds.push(data.defenderId);
@@ -5996,9 +6157,10 @@ document.getElementById('btn-sound').onclick = (e) => {
 
 function upgradeSmithy() {
   if (net.role === 'CLIENT') { sendToHost({ type: 'CMD_UPGRADE', target: 'smithy' }); return; }
+  const bank = getTreasuryBank();
   const cost = state.smithyLvl === 1 ? 90 : (state.smithyLvl === 2 ? 170 : 170 + (state.smithyLvl - 2) * 110);
-  if (state.gold < cost) return;
-  state.gold -= cost;
+  if (bank.gold < cost) return;
+  bank.gold -= cost;
   state.smithyLvl++;
   sfx.build();
   defenders.forEach(rebuildDefenderVisuals);
@@ -6006,9 +6168,10 @@ function upgradeSmithy() {
 }
 function upgradeArmory() {
   if (net.role === 'CLIENT') { sendToHost({ type: 'CMD_UPGRADE', target: 'armory' }); return; }
+  const bank = getTreasuryBank();
   const cost = state.armoryLvl === 1 ? 90 : (state.armoryLvl === 2 ? 170 : 170 + (state.armoryLvl - 2) * 110);
-  if (state.gold < cost) return;
-  state.gold -= cost;
+  if (bank.gold < cost) return;
+  bank.gold -= cost;
   state.armoryLvl++;
   sfx.build();
   defenders.forEach(rebuildDefenderVisuals);
@@ -6016,22 +6179,24 @@ function upgradeArmory() {
 }
 function upgradeEco() {
   if (net.role === 'CLIENT') { sendToHost({ type: 'CMD_UPGRADE', target: 'eco' }); return; }
+  const bank = getTreasuryBank();
   if (state.ecoLvl >= 3) return;
   const wCost = state.ecoLvl === 1 ? 70 : 130;
   const sCost = state.ecoLvl === 1 ? 50 : 100;
-  if (state.wood < wCost || state.stone < sCost) return;
-  state.wood -= wCost;
-  state.stone -= sCost;
+  if (bank.wood < wCost || bank.stone < sCost) return;
+  bank.wood -= wCost;
+  bank.stone -= sCost;
   state.ecoLvl++;
   sfx.build();
   updateUI();
 }
 function upgradeMed() {
   if (net.role === 'CLIENT') { sendToHost({ type: 'CMD_UPGRADE', target: 'med' }); return; }
+  const bank = getTreasuryBank();
   if (state.medLvl >= 3) return;
   const cost = state.medLvl === 1 ? 75 : 145;
-  if (state.gold < cost) return;
-  state.gold -= cost;
+  if (bank.gold < cost) return;
+  bank.gold -= cost;
   state.medLvl++;
   sfx.build();
   updateUI();
@@ -6039,6 +6204,34 @@ function upgradeMed() {
 
 document.getElementById('btn-up-smithy').onclick = upgradeSmithy;
 document.getElementById('btn-up-armory').onclick = upgradeArmory;
+
+
+document.getElementById('btn-donate-treasury').onclick = () => {
+  if (net.role === 'CLIENT') {
+    sendToHost({ type: 'CMD_DONATE' });
+    return;
+  }
+  if (net.role === 'HOST') {
+    const w = net.wallets[net.mySide];
+    if (w && w.wood >= 25 && w.stone >= 20 && w.gold >= 25) {
+      w.wood -= 25; w.stone -= 20; w.gold -= 25;
+      state.treasury.wood += 25; state.treasury.stone += 20; state.treasury.gold += 25;
+      syncHostPersonalHud();
+      sfx.build();
+      spawnFloatingText(new THREE.Vector3(0, 8.5, 0), `💰 ${getPlayerName()} пополнил казну Детинца!`, '#fbbf24', '15px');
+      updateUI();
+    }
+  }
+};
+
+document.getElementById('btn-ping-help').onclick = () => {
+  if (!canControlWall(state.selectedWallId)) return;
+  if (net.role === 'CLIENT') {
+    sendToHost({ type: 'CMD_PING_HELP', wallId: state.selectedWallId });
+  } else {
+    triggerHelpPing(state.selectedWallId, getPlayerName());
+  }
+};
 
 document.getElementById('btn-repair-keep').onclick = repairKeep;
 document.getElementById('btn-build-spikes').onclick = () => net.role === 'CLIENT' ? sendToHost({ type: 'CMD_WALL', action: 'spikes', wallId: state.selectedWallId }) : buildWallSpikes(state.selectedWallId);
@@ -6070,22 +6263,24 @@ document.getElementById('btn-close-tutorial').onclick = () => advanceTutorial(0)
 document.getElementById('btn-volley').onclick = () => net.role === 'CLIENT' ? sendToHost({ type: 'CMD_WALL', action: 'volley', wallId: state.selectedWallId }) : triggerArrowVolley(state.selectedWallId);
 document.getElementById('btn-repair-all-walls').onclick = repairAllWalls;
 document.getElementById('btn-sel-archers').onclick = () => {
-  state.selectedDefenderIds = defenders.filter(d => d.hp > 0 && d.unitClass === 'archer').map(d => d.id);
+  state.selectedDefenderIds = defenders.filter(d => d.hp > 0 && d.unitClass === 'archer' && canControlDefender(d)).map(d => d.id);
   updateSelectionVisuals(); updateUI(); sfx.order();
 };
 document.getElementById('btn-sel-melee').onclick = () => {
-  state.selectedDefenderIds = defenders.filter(d => d.hp > 0 && d.unitClass !== 'archer').map(d => d.id);
+  state.selectedDefenderIds = defenders.filter(d => d.hp > 0 && d.unitClass !== 'archer' && canControlDefender(d)).map(d => d.id);
   updateSelectionVisuals(); updateUI(); sfx.order();
 };
 
 document.getElementById('btn-sortie').onclick = () => net.role === 'CLIENT' ? sendToHost({ type: 'CMD_WALL', action: 'sortie', wallId: state.selectedWallId }) : launchSortie(state.selectedWallId);
 document.getElementById('btn-hire-spearman').onclick = () => {
+  if (!canControlWall(state.selectedWallId)) return;
   if (net.role === 'CLIENT') {
     sendToHost({ type: 'CMD_HIRE', wallId: state.selectedWallId, unitClass: 'spearman' });
     return;
   }
-  if (state.wood >= 20 && state.gold >= 24 && hireDefender(state.selectedWallId, 'spearman')) {
-    state.wood -= 20; state.gold -= 24; sfx.build(); updateUI();
+  const wallet = getWalletForSide(state.selectedWallId);
+  if (wallet && wallet.wood >= 20 && wallet.gold >= 24 && hireDefender(state.selectedWallId, 'spearman')) {
+    wallet.wood -= 20; wallet.gold -= 24; syncHostPersonalHud(); sfx.build(); updateUI();
   }
 };
 
@@ -6097,33 +6292,39 @@ document.getElementById('btn-upgrade-wall').onclick = () => net.role === 'CLIENT
 document.getElementById('btn-build-ballista').onclick = () => net.role === 'CLIENT' ? sendToHost({ type: 'CMD_WALL', action: 'ballista', wallId: state.selectedWallId, towerId: state.selectedTowerId }) : buildWallBallista(state.selectedWallId);
 
 document.getElementById('btn-hire-archer').onclick = () => {
+  if (!canControlWall(state.selectedWallId)) return;
   if (net.role === 'CLIENT') {
     sendToHost({ type: 'CMD_HIRE', wallId: state.selectedWallId, unitClass: 'archer' });
     return;
   }
-  if (state.wood >= 25 && state.gold >= 12 && hireDefender(state.selectedWallId, 'archer')) {
-    state.wood -= 25; state.gold -= 12; sfx.build(); updateUI();
+  const wallet = getWalletForSide(state.selectedWallId);
+  if (wallet && wallet.wood >= 25 && wallet.gold >= 12 && hireDefender(state.selectedWallId, 'archer')) {
+    wallet.wood -= 25; wallet.gold -= 12; syncHostPersonalHud(); sfx.build(); updateUI();
   }
 };
 
 document.getElementById('btn-hire-swordsman').onclick = () => {
+  if (!canControlWall(state.selectedWallId)) return;
   if (net.role === 'CLIENT') {
     sendToHost({ type: 'CMD_HIRE', wallId: state.selectedWallId, unitClass: 'swordsman' });
     return;
   }
-  if (state.wood >= 15 && state.gold >= 18 && hireDefender(state.selectedWallId, 'swordsman')) {
-    state.wood -= 15; state.gold -= 18; sfx.build(); updateUI();
+  const wallet = getWalletForSide(state.selectedWallId);
+  if (wallet && wallet.wood >= 15 && wallet.gold >= 18 && hireDefender(state.selectedWallId, 'swordsman')) {
+    wallet.wood -= 15; wallet.gold -= 18; syncHostPersonalHud(); sfx.build(); updateUI();
   }
 };
 
 document.getElementById('btn-hire-voivode').onclick = () => {
+  if (!canControlWall(state.selectedWallId)) return;
   if (net.role === 'CLIENT') {
     sendToHost({ type: 'CMD_HIRE', wallId: state.selectedWallId, unitClass: 'voivode' });
     return;
   }
-  const hasVoivode = defenders.some(d => d.unitClass === 'voivode' && d.hp > 0);
-  if (!hasVoivode && state.gold >= 140 && hireDefender(state.selectedWallId, 'voivode')) {
-    state.gold -= 140; sfx.rankUp(); updateUI();
+  const wallet = getWalletForSide(state.selectedWallId);
+  const hasVoivode = defenders.some(d => d.unitClass === 'voivode' && d.hp > 0 && canControlDefender(d));
+  if (wallet && !hasVoivode && wallet.gold >= 140 && hireDefender(state.selectedWallId, 'voivode')) {
+    wallet.gold -= 140; syncHostPersonalHud(); sfx.rankUp(); updateUI();
   }
 };
 
@@ -6513,7 +6714,7 @@ export function initGame() {
     walls, towers, defenders, enemies, ladders, scene, clickableMeshes, markersContainer, rtsCam, fpsCtrl,
     getPlayerName, selectWall, startGameFromMenu, startWave, hireDefender, repairWall, upgradeWall,
     buildWallSpikes, buildWallBallista, launchSortie, triggerArrowVolley, repairKeep, repairAllWalls,
-    upgradeSmithy, upgradeArmory, upgradeEco, upgradeMed, resolveEntityCollisions, buildDefenderWaypoints,
+    upgradeSmithy, upgradeArmory, upgradeEco, upgradeMed, repairAllWallsForOwner, triggerHelpPing, updateDefenderFactionColor, resolveEntityCollisions, buildDefenderWaypoints,
     fireArrow, damageEnemy, spawnFloatingText, updateWallBreachVisual, createLadderMesh, createStickmanModel,
     createRamModel, createSiegeTowerModel, exitFirstPerson, triggerGameOver, showWaveReport, updateUI,
     lerpAngle, animateStickman

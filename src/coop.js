@@ -1,7 +1,7 @@
 // =========================================================================
-// МУЛЬТИПЛЕЕР (4-СТОРОННИЙ КООПЕРАТИВ: СЕВЕР / ВОСТОК / ЮГ / ЗАПАД, WebRTC PeerJS)
+// МУЛЬТИПЛЕЕР (4-СТОРОННИЙ КООПЕРАТИВ: ФРАКЦИИ, 2x2, ГОЛОСОВАНИЕ 3 ИГРОКОВ, КАЗНА)
 // =========================================================================
-import { state, trebuchetShots } from './config.js';
+import { state, trebuchetShots, SIDE_COLORS } from './config.js';
 import { sfx } from './audio.js';
 
 export const net = {
@@ -11,31 +11,192 @@ export const net = {
   peer: null,
   hostConn: null,
   clients: new Map(), // peerId -> { conn, side, name, possessedId }
+  players: [], // [{ id: 'HOST'|peerId, name, primarySide }]
+  wallets: {}, // primarySide -> { wood, stone, gold }
+  wallAssignment: { north: 'north', east: 'east', south: 'south', west: 'west' }, // wallId -> ownerKey ('north'|...|'BOT')
+  fourthWallId: null,
+  votes: {}, // playerId -> 'BOT' | playerPrimarySide
   sides: { north: null, east: null, south: null, west: null },
   syncTimer: 0,
   connectTimeout: null,
-  remoteLerpTargets: new Map(), // id -> { pos, yaw }
+  remoteLerpTargets: new Map(),
   remotePeers: [],
   clientTrebMeshes: []
 };
 
 let ctx = null;
 
+export function getMyControlledWalls() {
+  if (net.role === 'SOLO') return ['north', 'east', 'south', 'west'];
+  return state.myWalls || [net.mySide];
+}
+
+export function canControlWall(wallId) {
+  if (net.role === 'SOLO') return true;
+  return getMyControlledWalls().includes(wallId);
+}
+
+export function canControlDefender(def) {
+  if (!def) return false;
+  if (net.role === 'SOLO') return true;
+  const owner = def.ownerSide || def.wallId;
+  return getMyControlledWalls().includes(owner) || owner === net.mySide;
+}
+
+function getAllPlayersOnHost() {
+  const list = [{ id: 'HOST', name: ctx.getPlayerName(), primarySide: net.mySide }];
+  net.clients.forEach((c, pid) => {
+    list.push({ id: pid, name: c.name, primarySide: c.side });
+  });
+  return list;
+}
+
+function recomputeWallAssignmentsOnHost() {
+  const players = getAllPlayersOnHost();
+  net.players = players;
+  const order = ['north', 'east', 'south', 'west'];
+  net.fourthWallId = null;
+  const assign = {};
+  const names = { north: null, east: null, south: null, west: null };
+
+  if (players.length === 1) {
+    order.forEach(w => { assign[w] = net.mySide; names[w] = players[0].name; });
+  } else if (players.length === 2) {
+    // 2 игрока -> по 2 смежные стены каждому!
+    const p1 = players[0];
+    const p2 = players[1];
+    const idx1 = order.indexOf(p1.primarySide);
+    const p1Second = order[(idx1 + 1) % 4];
+    const p1Walls = [p1.primarySide, p1Second];
+    order.forEach(w => {
+      if (p1Walls.includes(w)) {
+        assign[w] = p1.primarySide;
+        names[w] = p1.name;
+      } else {
+        assign[w] = p2.primarySide;
+        names[w] = p2.name;
+      }
+    });
+  } else if (players.length === 3) {
+    // 3 игрока -> каждому по 1 стене, 4-я распределяется голосованием (игрок или BOT)
+    const taken = new Set(players.map(p => p.primarySide));
+    const fourth = order.find(w => !taken.has(w)) || 'west';
+    net.fourthWallId = fourth;
+    players.forEach(p => {
+      assign[p.primarySide] = p.primarySide;
+      names[p.primarySide] = p.name;
+    });
+    const winner = resolveFourthWallWinner(players);
+    assign[fourth] = winner;
+    if (winner === 'BOT') {
+      names[fourth] = '🤖 ИИ-Наместник';
+    } else {
+      const wp = players.find(p => p.primarySide === winner);
+      names[fourth] = wp ? `${wp.name} (доп.)` : '🤖 ИИ-Наместник';
+    }
+  } else {
+    players.forEach(p => {
+      assign[p.primarySide] = p.primarySide;
+      names[p.primarySide] = p.name;
+    });
+  }
+
+  net.wallAssignment = assign;
+  net.sides = names;
+  applyAssignmentToLocalState(assign, names);
+
+  // Обновляем ownerSide у уже существующих защитников (например, стартовых 24)
+  ctx.defenders.forEach(d => {
+    if (d.hp > 0) {
+      d.ownerSide = assign[d.wallId] || d.wallId;
+      ctx.updateDefenderFactionColor(d);
+    }
+  });
+}
+
+function resolveFourthWallWinner(players) {
+  const counts = { BOT: 0 };
+  players.forEach(p => { counts[p.primarySide] = 0; });
+  Object.values(net.votes).forEach(v => {
+    if (v in counts) counts[v]++;
+  });
+  let bestKey = 'BOT';
+  let bestVal = -1;
+  Object.entries(counts).forEach(([k, v]) => {
+    if (v > bestVal) { bestVal = v; bestKey = k; }
+  });
+  return bestVal > 0 ? bestKey : 'BOT';
+}
+
+function applyAssignmentToLocalState(assign, names) {
+  state.wallOwners = { ...names };
+  state.myWalls = Object.keys(assign).filter(w => assign[w] === net.mySide);
+  state.botWalls = Object.keys(assign).filter(w => assign[w] === 'BOT');
+}
+
+export function ensureHostWallets() {
+  const players = getAllPlayersOnHost();
+  players.forEach(p => {
+    if (!net.wallets[p.primarySide]) {
+      net.wallets[p.primarySide] = { wood: 260, stone: 170, gold: 210 };
+    }
+  });
+}
+
+export function getWalletForSide(wallId) {
+  if (net.role === 'SOLO') return state;
+  const ownerKey = net.wallAssignment[wallId] || wallId;
+  if (ownerKey === 'BOT') return null;
+  ensureHostWallets();
+  return net.wallets[ownerKey] || state;
+}
+
+export function syncHostPersonalHud() {
+  if (net.role !== 'HOST') return;
+  ensureHostWallets();
+  const w = net.wallets[net.mySide];
+  if (w) {
+    state.wood = w.wood;
+    state.stone = w.stone;
+    state.gold = w.gold;
+  }
+}
+
 export function bindCoopContext(gameCtx) {
   ctx = gameCtx;
-  // Автозаполнение ?room=ZG-XXXX из URL-приглашения
   try {
     const roomParam = new URLSearchParams(window.location.search).get('room');
     const input = document.getElementById('coop-room-input');
-    if (roomParam && input) {
-      input.value = roomParam.trim().toUpperCase();
-    }
+    if (roomParam && input) input.value = roomParam.trim().toUpperCase();
   } catch (e) {}
 
   const advBtn = document.getElementById('btn-coop-adv-toggle');
   const advBox = document.getElementById('coop-adv-box');
-  if (advBtn && advBox) {
-    advBtn.onclick = () => advBox.classList.toggle('hidden');
+  if (advBtn && advBox) advBtn.onclick = () => advBox.classList.toggle('hidden');
+
+  const startCoopBtn = document.getElementById('btn-coop-start');
+  if (startCoopBtn) {
+    startCoopBtn.onclick = () => {
+      if (net.role !== 'HOST') return;
+      recomputeWallAssignmentsOnHost();
+      ensureHostWallets();
+      syncHostPersonalHud();
+      document.getElementById('coop-modal')?.classList.add('hidden');
+      if (state.inMenu) ctx.startGameFromMenu();
+      ctx.selectWall(net.mySide);
+      const wallCamAngles = { north: 0, east: -Math.PI / 2, south: Math.PI, west: Math.PI / 2 };
+      ctx.rtsCam.angle = wallCamAngles[net.mySide] || 0;
+      broadcastCoop({
+        type: 'START_COOP_GAME',
+        assign: net.wallAssignment,
+        names: net.sides,
+        players: net.players,
+        fourthWallId: net.fourthWallId,
+        votes: net.votes
+      });
+      if (net.clients.size > 0) sendSnapshotToAllClients();
+      ctx.updateUI();
+    };
   }
 
   const copyBtn = document.getElementById('btn-coop-copy');
@@ -73,10 +234,7 @@ function getIceServers() {
 }
 
 function createPeerInstance(customId = undefined) {
-  const opts = {
-    debug: 1,
-    config: { iceServers: getIceServers() }
-  };
+  const opts = { debug: 1, config: { iceServers: getIceServers() } };
   return customId ? new Peer(customId, opts) : new Peer(opts);
 }
 
@@ -95,32 +253,94 @@ export function setNetStatus(text, colorCls = 'text-stone-300') {
   }
 }
 
+function castVote(choice) {
+  if (net.role === 'HOST') {
+    net.votes['HOST'] = choice;
+    recomputeWallAssignmentsOnHost();
+    broadcastRoster();
+    renderCoopSlots();
+  } else if (net.role === 'CLIENT') {
+    sendToHost({ type: 'CMD_VOTE_4TH', choice });
+  }
+}
+
+function broadcastRoster() {
+  broadcastCoop({
+    type: 'ROSTER',
+    sides: net.sides,
+    assign: net.wallAssignment,
+    players: net.players,
+    fourthWallId: net.fourthWallId,
+    votes: net.votes
+  });
+}
+
 export function renderCoopSlots() {
   const wrap = document.getElementById('coop-slots');
   if (!wrap) return;
   const sideNames = { north: 'Северная стена', east: 'Восточная стена', south: 'Южная стена', west: 'Западная стена' };
   wrap.innerHTML = ['north', 'east', 'south', 'west'].map(sid => {
     const occupant = net.sides[sid];
-    const isMe = (net.role !== 'SOLO' && net.mySide === sid);
+    const ownerKey = net.wallAssignment[sid];
+    const isMe = (net.role !== 'SOLO' && ownerKey === net.mySide);
+    const colInfo = SIDE_COLORS[ownerKey === 'BOT' ? 'bot' : (ownerKey || sid)] || SIDE_COLORS.bot;
     const badge = occupant
-      ? `<span class="text-emerald-300 font-bold">${occupant}${isMe ? ' (Вы)' : ''}</span>`
-      : `<span class="text-stone-500">Свободно (ИИ)</span>`;
+      ? `<span class="${colInfo.badge} font-bold">${colInfo.dot} ${occupant}${isMe ? ' (Вы)' : ''}</span>`
+      : `<span class="text-stone-500">Свободно</span>`;
     return `<div class="flex items-center justify-between bg-black/50 px-3 py-1.5 rounded-lg border border-stone-800 text-xs">
       <span class="text-amber-200 font-semibold">${sideNames[sid]}</span>
       ${badge}
     </div>`;
   }).join('');
 
+  // Блок голосования за 4-ю стену при 3 игроках
+  const voteBox = document.getElementById('coop-vote-box');
+  const voteOpts = document.getElementById('coop-vote-options');
+  const voteWallEl = document.getElementById('coop-vote-wall-name');
+  if (voteBox && voteOpts) {
+    if (net.role !== 'SOLO' && net.players.length === 3 && net.fourthWallId) {
+      voteBox.classList.remove('hidden');
+      if (voteWallEl) voteWallEl.textContent = sideNames[net.fourthWallId] || net.fourthWallId;
+      const myVoteId = net.role === 'HOST' ? 'HOST' : net.peer?.id;
+      const myChoice = net.votes[myVoteId];
+      const candidates = [
+        ...net.players.map(p => ({ key: p.primarySide, label: `${SIDE_COLORS[p.primarySide]?.dot || ''} ${p.name}` })),
+        { key: 'BOT', label: '🤖 ИИ-Наместник (бот)' }
+      ];
+      voteOpts.innerHTML = candidates.map(c => {
+        const cnt = Object.values(net.votes).filter(v => v === c.key).length;
+        const active = myChoice === c.key ? 'active-order' : '';
+        return `<button data-vote="${c.key}" class="coop-vote-btn btn-slavic rounded-lg py-1.5 px-2 text-[11px] font-semibold cursor-pointer ${active}">${c.label} (${cnt})</button>`;
+      }).join('');
+      voteOpts.querySelectorAll('.coop-vote-btn').forEach(btn => {
+        btn.onclick = () => castVote(btn.dataset.vote);
+      });
+    } else {
+      voteBox.classList.add('hidden');
+    }
+  }
+
   const btnText = document.getElementById('btn-coop-label');
   if (btnText) {
     if (net.role === 'SOLO') btnText.textContent = 'Кооп';
-    else {
-      const count = Object.values(net.sides).filter(Boolean).length;
-      btnText.textContent = `Кооп (${count}/4)`;
-    }
+    else btnText.textContent = `Кооп (${Math.max(1, net.players.length)}/4)`;
   }
   const copyBtn = document.getElementById('btn-coop-copy');
   if (copyBtn) copyBtn.disabled = !(net.role === 'HOST' && net.roomCode);
+
+  const startBtn = document.getElementById('btn-coop-start');
+  const waitHint = document.getElementById('coop-wait-hint');
+  if (startBtn) {
+    if (net.role === 'HOST') {
+      startBtn.classList.remove('hidden');
+      startBtn.textContent = state.inMenu ? '⚔️ НАЧАТЬ ОБОРОНУ ВМЕСТЕ' : '▶ ВЕРНУТЬСЯ В БОЙ';
+    } else {
+      startBtn.classList.add('hidden');
+    }
+  }
+  if (waitHint) {
+    waitHint.classList.toggle('hidden', !(net.role === 'CLIENT' && state.inMenu));
+  }
 }
 
 function attachIceDiagnostics(conn, label) {
@@ -130,7 +350,7 @@ function attachIceDiagnostics(conn, label) {
     pc.oniceconnectionstatechange = () => {
       const st = pc.iceConnectionState;
       if (st === 'failed') {
-        setNetStatus(`${label}: WebRTC NAT заблокировал прямое P2P-соединение. Укажите TURN-сервер в ⚙️ или проверьте сеть.`, 'text-red-400');
+        setNetStatus(`${label}: WebRTC NAT заблокировал P2P. Укажите TURN в ⚙️.`, 'text-red-400');
       } else if (st === 'disconnected') {
         setNetStatus(`${label}: связь нестабильна (переподключение...)`, 'text-amber-300');
       }
@@ -148,8 +368,10 @@ export function startCoopHost(retryCount = 0) {
   net.mySide = sideSel;
   net.roomCode = genRoomCode();
   net.role = 'HOST';
-  net.sides = { north: null, east: null, south: null, west: null };
-  net.sides[net.mySide] = ctx.getPlayerName();
+  net.wallets = {};
+  net.votes = {};
+  ensureHostWallets();
+  recomputeWallAssignmentsOnHost();
 
   setNetStatus(`Создание комнаты ${net.roomCode}...`, 'text-amber-300');
   const peer = createPeerInstance(net.roomCode);
@@ -173,11 +395,12 @@ export function startCoopHost(retryCount = 0) {
     attachIceDiagnostics(conn, 'Игрок');
     conn.on('data', msg => handleHostReceive(conn, msg));
     conn.on('close', () => {
-      const info = net.clients.get(conn.peer);
-      if (info && net.sides[info.side] === info.name) net.sides[info.side] = null;
       net.clients.delete(conn.peer);
-      broadcastCoop({ type: 'ROSTER', sides: net.sides });
+      delete net.votes[conn.peer];
+      recomputeWallAssignmentsOnHost();
+      broadcastRoster();
       renderCoopSlots();
+      ctx.updateUI();
     });
     conn.on('error', () => {});
   });
@@ -220,7 +443,7 @@ export function joinCoopRoom() {
 
   net.connectTimeout = setTimeout(() => {
     if (net.role === 'CLIENT' && (!net.hostConn || !net.hostConn.open)) {
-      setNetStatus('Не удалось установить P2P-канал за 12с. Проверьте код комнаты или добавьте TURN в ⚙️.', 'text-red-400');
+      setNetStatus('Не удалось установить P2P-канал за 12с. Проверьте код или добавьте TURN в ⚙️.', 'text-red-400');
     }
   }, 12000);
 
@@ -238,7 +461,10 @@ export function joinCoopRoom() {
       clearTimeout(net.connectTimeout);
       setNetStatus('Соединение с хостом потеряно', 'text-red-400');
       net.role = 'SOLO';
+      state.myWalls = ['north', 'east', 'south', 'west'];
+      state.botWalls = [];
       renderCoopSlots();
+      ctx.updateUI();
     });
     conn.on('error', err => {
       clearTimeout(net.connectTimeout);
@@ -263,11 +489,20 @@ export function disconnectCoop() {
   if (net.peer) { try { net.peer.destroy(); } catch (e) {} net.peer = null; }
   net.role = 'SOLO';
   net.roomCode = '';
+  net.players = [];
+  net.wallets = {};
+  net.votes = {};
+  net.fourthWallId = null;
+  net.wallAssignment = { north: 'north', east: 'east', south: 'south', west: 'west' };
   net.sides = { north: null, east: null, south: null, west: null };
   net.remotePeers = [];
   net.remoteLerpTargets.clear();
+  state.myWalls = ['north', 'east', 'south', 'west'];
+  state.botWalls = [];
+  state.wallOwners = { north: null, east: null, south: null, west: null };
   setNetStatus('Одиночная игра (офлайн)', 'text-stone-400');
   renderCoopSlots();
+  if (ctx) ctx.updateUI();
 }
 
 export function broadcastCoop(payload) {
@@ -284,67 +519,113 @@ export function sendToHost(payload) {
   }
 }
 
+function sendSnapshotToAllClients() {
+  syncHostPersonalHud();
+  net.clients.forEach(c => {
+    if (c.conn && c.conn.open) {
+      try { c.conn.send(buildHostSnapshot(c.side)); } catch (e) {}
+    }
+  });
+}
+
 function handleHostReceive(conn, msg) {
   if (!msg || !msg.type) return;
   if (msg.type === 'JOIN') {
+    const taken = new Set([net.mySide, ...Array.from(net.clients.values()).map(c => c.side)]);
     let assigned = msg.side;
-    if (net.sides[assigned]) {
-      assigned = ['north', 'east', 'south', 'west'].find(s => !net.sides[s]) || null;
+    if (taken.has(assigned)) {
+      assigned = ['north', 'east', 'south', 'west'].find(s => !taken.has(s)) || null;
     }
     if (!assigned) {
-      conn.send({ type: 'REJECT', reason: 'Все 4 стороны уже заняты!' });
+      conn.send({ type: 'REJECT', reason: 'Все 4 места уже заняты!' });
       return;
     }
     const pName = (msg.name || 'Союзник').slice(0, 18);
-    net.sides[assigned] = pName;
     net.clients.set(conn.peer, { conn, side: assigned, name: pName, possessedId: null });
-    conn.send({ type: 'WELCOME', side: assigned, sides: net.sides });
-    broadcastCoop({ type: 'ROSTER', sides: net.sides });
-    // Немедленно шлём первый снапшот новому игроку
-    conn.send(buildHostSnapshot());
+    ensureHostWallets();
+    recomputeWallAssignmentsOnHost();
+
+    conn.send({
+      type: 'WELCOME',
+      side: assigned,
+      sides: net.sides,
+      assign: net.wallAssignment,
+      players: net.players,
+      fourthWallId: net.fourthWallId,
+      votes: net.votes,
+      inMenu: state.inMenu
+    });
+    broadcastRoster();
+    conn.send(buildHostSnapshot(assigned));
     renderCoopSlots();
-    ctx.spawnFloatingText(ctx.walls[assigned].pos.clone().add(new THREE.Vector3(0, 6, 0)), `🤝 ${pName} защищает ${ctx.walls[assigned].name}!`, '#34d399', '16px');
+    ctx.updateUI();
+    ctx.spawnFloatingText(ctx.walls[assigned].pos.clone().add(new THREE.Vector3(0, 6, 0)), `🤝 ${pName} вступил в оборону!`, '#34d399', '16px');
     return;
   }
 
   const clientInfo = net.clients.get(conn.peer);
   if (!clientInfo) return;
+  const clientOwnedWalls = Object.keys(net.wallAssignment).filter(w => net.wallAssignment[w] === clientInfo.side);
 
-  if (msg.type === 'CMD_START_WAVE') {
+  if (msg.type === 'CMD_VOTE_4TH') {
+    net.votes[conn.peer] = msg.choice;
+    recomputeWallAssignmentsOnHost();
+    broadcastRoster();
+    renderCoopSlots();
+  } else if (msg.type === 'CMD_START_WAVE') {
     if (!state.waveActive && !state.gameOver) ctx.startWave();
+  } else if (msg.type === 'CMD_DONATE') {
+    const w = net.wallets[clientInfo.side];
+    if (w && w.wood >= 25 && w.stone >= 20 && w.gold >= 25) {
+      w.wood -= 25; w.stone -= 20; w.gold -= 25;
+      state.treasury.wood += 25; state.treasury.stone += 20; state.treasury.gold += 25;
+      sfx.build();
+      ctx.spawnFloatingText(new THREE.Vector3(0, 8.5, 0), `💰 ${clientInfo.name} пополнил казну Детинца!`, '#fbbf24', '15px');
+      ctx.updateUI();
+    }
+  } else if (msg.type === 'CMD_PING_HELP') {
+    if (clientOwnedWalls.includes(msg.wallId)) {
+      ctx.triggerHelpPing(msg.wallId, clientInfo.name);
+    }
   } else if (msg.type === 'CMD_UPGRADE') {
     if (msg.target === 'smithy') ctx.upgradeSmithy();
     else if (msg.target === 'armory') ctx.upgradeArmory();
     else if (msg.target === 'eco') ctx.upgradeEco();
     else if (msg.target === 'med') ctx.upgradeMed();
     else if (msg.target === 'keep') ctx.repairKeep();
-    else if (msg.target === 'all_walls') ctx.repairAllWalls();
+    else if (msg.target === 'all_walls') {
+      ctx.repairAllWallsForOwner(clientInfo.side);
+    }
   } else if (msg.type === 'CMD_HIRE') {
     const wId = msg.wallId || clientInfo.side;
-    if (msg.unitClass === 'archer' && state.wood >= 25 && state.gold >= 12 && ctx.hireDefender(wId, 'archer')) {
-      state.wood -= 25; state.gold -= 12; sfx.build(); ctx.updateUI();
-    } else if (msg.unitClass === 'swordsman' && state.wood >= 15 && state.gold >= 18 && ctx.hireDefender(wId, 'swordsman')) {
-      state.wood -= 15; state.gold -= 18; sfx.build(); ctx.updateUI();
-    } else if (msg.unitClass === 'spearman' && state.wood >= 20 && state.gold >= 24 && ctx.hireDefender(wId, 'spearman')) {
-      state.wood -= 20; state.gold -= 24; sfx.build(); ctx.updateUI();
+    if (!clientOwnedWalls.includes(wId)) return;
+    const w = net.wallets[clientInfo.side];
+    if (!w) return;
+    if (msg.unitClass === 'archer' && w.wood >= 25 && w.gold >= 12 && ctx.hireDefender(wId, 'archer', clientInfo.side)) {
+      w.wood -= 25; w.gold -= 12; sfx.build(); ctx.updateUI();
+    } else if (msg.unitClass === 'swordsman' && w.wood >= 15 && w.gold >= 18 && ctx.hireDefender(wId, 'swordsman', clientInfo.side)) {
+      w.wood -= 15; w.gold -= 18; sfx.build(); ctx.updateUI();
+    } else if (msg.unitClass === 'spearman' && w.wood >= 20 && w.gold >= 24 && ctx.hireDefender(wId, 'spearman', clientInfo.side)) {
+      w.wood -= 20; w.gold -= 24; sfx.build(); ctx.updateUI();
     } else if (msg.unitClass === 'voivode') {
-      const hasVoivode = ctx.defenders.some(d => d.unitClass === 'voivode' && d.hp > 0);
-      if (!hasVoivode && state.gold >= 140 && ctx.hireDefender(wId, 'voivode')) {
-        state.gold -= 140; sfx.rankUp(); ctx.updateUI();
+      const hasVoivode = ctx.defenders.some(d => d.unitClass === 'voivode' && d.hp > 0 && d.ownerSide === clientInfo.side);
+      if (!hasVoivode && w.gold >= 140 && ctx.hireDefender(wId, 'voivode', clientInfo.side)) {
+        w.gold -= 140; sfx.rankUp(); ctx.updateUI();
       }
     }
   } else if (msg.type === 'CMD_WALL') {
+    if (msg.wallId && !clientOwnedWalls.includes(msg.wallId)) return;
     if (msg.action === 'repair') ctx.repairWall(msg.wallId);
     else if (msg.action === 'upgrade') ctx.upgradeWall(msg.wallId);
     else if (msg.action === 'spikes') ctx.buildWallSpikes(msg.wallId);
-    else if (msg.action === 'ballista') ctx.buildWallBallista(msg.wallId, !msg.towerId, msg.towerId || null);
+    else if (msg.action === 'ballista') ctx.buildWallBallista(msg.wallId, !msg.towerId, msg.towerId || null, clientInfo.side);
     else if (msg.action === 'sortie') ctx.launchSortie(msg.wallId);
     else if (msg.action === 'volley') ctx.triggerArrowVolley(msg.wallId);
   } else if (msg.type === 'CMD_ORDER') {
-    const targets = ctx.defenders.filter(d => d.hp > 0 && msg.ids.includes(d.id));
+    const targets = ctx.defenders.filter(d => d.hp > 0 && msg.ids.includes(d.id) && (d.ownerSide || d.wallId) === clientInfo.side);
     targets.forEach(d => { d.order = msg.order; });
   } else if (msg.type === 'CMD_MOVE') {
-    const selected = ctx.defenders.filter(d => d.hp > 0 && msg.ids.includes(d.id));
+    const selected = ctx.defenders.filter(d => d.hp > 0 && msg.ids.includes(d.id) && (d.ownerSide || d.wallId) === clientInfo.side);
     selected.forEach(d => {
       const tp = new THREE.Vector3(msg.x, msg.y, msg.z);
       ctx.resolveEntityCollisions(tp, 0.55, false);
@@ -352,17 +633,17 @@ function handleHostReceive(conn, msg) {
       d.waypoints = ctx.buildDefenderWaypoints(d.pos, tp);
     });
   } else if (msg.type === 'CMD_FPS_CLAIM') {
+    const d = ctx.defenders.find(u => u.id === msg.id && u.hp > 0);
+    if (!d || (d.ownerSide || d.wallId) !== clientInfo.side) return;
     const busyByHost = state.possessedDefenderId === msg.id;
     const busyByOther = Array.from(net.clients.entries()).some(([pid, c]) => pid !== conn.peer && c.possessedId === msg.id);
-    if (!busyByHost && !busyByOther) {
-      clientInfo.possessedId = msg.id;
-    }
+    if (!busyByHost && !busyByOther) clientInfo.possessedId = msg.id;
   } else if (msg.type === 'CMD_FPS_RELEASE') {
     clientInfo.possessedId = null;
   } else if (msg.type === 'CMD_FPS_SYNC') {
-    clientInfo.possessedId = msg.id;
     const d = ctx.defenders.find(u => u.id === msg.id && u.hp > 0);
-    if (d) {
+    if (d && (d.ownerSide || d.wallId) === clientInfo.side) {
+      clientInfo.possessedId = msg.id;
       d.pos.set(msg.x, msg.y, msg.z);
       d.yaw = msg.yaw;
       d.targetPos.copy(d.pos);
@@ -396,17 +677,47 @@ function handleClientReceive(msg) {
   } else if (msg.type === 'WELCOME') {
     net.mySide = msg.side;
     net.sides = msg.sides;
-    if (state.inMenu) {
-      ctx.startGameFromMenu();
+    net.players = msg.players || [];
+    net.fourthWallId = msg.fourthWallId || null;
+    net.votes = msg.votes || {};
+    if (msg.assign) {
+      net.wallAssignment = msg.assign;
+      applyAssignmentToLocalState(msg.assign, msg.sides);
     }
     ctx.selectWall(msg.side);
     setNetStatus(`Подключено! Ваша зона: ${ctx.walls[msg.side].name}`, 'text-emerald-400');
-    renderCoopSlots();
     const wallCamAngles = { north: 0, east: -Math.PI / 2, south: Math.PI, west: Math.PI / 2 };
     ctx.rtsCam.angle = wallCamAngles[msg.side] || 0;
+    if (!msg.inMenu) {
+      document.getElementById('coop-modal')?.classList.add('hidden');
+      if (state.inMenu) ctx.startGameFromMenu();
+    }
+    renderCoopSlots();
+    ctx.updateUI();
+  } else if (msg.type === 'START_COOP_GAME') {
+    if (msg.assign) {
+      net.wallAssignment = msg.assign;
+      net.sides = msg.names || net.sides;
+      applyAssignmentToLocalState(msg.assign, net.sides);
+    }
+    document.getElementById('coop-modal')?.classList.add('hidden');
+    if (state.inMenu) ctx.startGameFromMenu();
+    ctx.selectWall(net.mySide);
+    const wallCamAngles = { north: 0, east: -Math.PI / 2, south: Math.PI, west: Math.PI / 2 };
+    ctx.rtsCam.angle = wallCamAngles[net.mySide] || 0;
+    renderCoopSlots();
+    ctx.updateUI();
   } else if (msg.type === 'ROSTER') {
     net.sides = msg.sides;
+    net.players = msg.players || net.players;
+    net.fourthWallId = msg.fourthWallId || null;
+    net.votes = msg.votes || {};
+    if (msg.assign) {
+      net.wallAssignment = msg.assign;
+      applyAssignmentToLocalState(msg.assign, msg.sides);
+    }
     renderCoopSlots();
+    ctx.updateUI();
   } else if (msg.type === 'WAVE_REPORT') {
     state.waveKills = msg.waveKills || 0;
     state.waveHeadshots = msg.waveHeadshots || 0;
@@ -417,15 +728,17 @@ function handleClientReceive(msg) {
   }
 }
 
-function buildHostSnapshot() {
+function buildHostSnapshot(targetSide) {
+  const wallet = net.wallets[targetSide] || { wood: state.wood, stone: state.stone, gold: state.gold };
   return {
     type: 'SNAPSHOT',
     s: {
       wave: state.wave,
       waveActive: state.waveActive,
-      wood: state.wood,
-      stone: state.stone,
-      gold: state.gold,
+      wood: wallet.wood,
+      stone: wallet.stone,
+      gold: wallet.gold,
+      treasury: state.treasury,
       kills: state.kills,
       waveKills: state.waveKills,
       waveHeadshots: state.waveHeadshots,
@@ -437,8 +750,11 @@ function buildHostSnapshot() {
       medLvl: state.medLvl,
       paused: state.paused,
       gameSpeed: state.gameSpeed,
-      gameOver: state.gameOver
+      gameOver: state.gameOver,
+      helpPings: state.helpPings
     },
+    assign: net.wallAssignment,
+    names: net.sides,
     peers: [
       ...(state.possessedDefenderId ? [{ name: ctx.getPlayerName(), side: net.mySide, defId: state.possessedDefenderId }] : []),
       ...Array.from(net.clients.values()).filter(c => c.possessedId).map(c => ({ name: c.name, side: c.side, defId: c.possessedId }))
@@ -454,7 +770,8 @@ function buildHostSnapshot() {
     t: Object.fromEntries(Object.entries(ctx.towers).map(([k, v]) => [k, { hasBallista: v.hasBallista }])),
     l: ctx.ladders.map(l => ({ id: l.id, s: l.sideId, x: +l.pos.x.toFixed(2), z: +l.pos.z.toFixed(2), p: +l.progress.toFixed(2), r: l.isRaised })),
     d: ctx.defenders.filter(d => d.hp > 0).map(d => ({
-      id: d.id, n: d.name, c: d.unitClass, w: d.wallId, x: +d.pos.x.toFixed(2), y: +d.pos.y.toFixed(2), z: +d.pos.z.toFixed(2),
+      id: d.id, n: d.name, c: d.unitClass, w: d.wallId, ow: d.ownerSide || d.wallId,
+      x: +d.pos.x.toFixed(2), y: +d.pos.y.toFixed(2), z: +d.pos.z.toFixed(2),
       yaw: +d.yaw.toFixed(2), hp: Math.round(d.hp), mhp: d.maxHp, xp: d.xp, o: d.order
     })),
     e: ctx.enemies.filter(e => e.hp > 0).map(e => ({
@@ -467,13 +784,17 @@ function buildHostSnapshot() {
 function applyHostSnapshot(snap) {
   const wasGameOver = state.gameOver;
   Object.assign(state, snap.s);
+  if (snap.assign) {
+    net.wallAssignment = snap.assign;
+    net.sides = snap.names || net.sides;
+    applyAssignmentToLocalState(snap.assign, net.sides);
+  }
   if (state.gameOver && !wasGameOver) {
     state.gameOver = false;
     ctx.triggerGameOver();
   }
   net.remotePeers = (snap.peers || []).filter(p => p.defId !== state.possessedDefenderId);
 
-  // Переиспользуем меши камней требушета без утечки геометрии и материалов
   const trebs = Array.isArray(snap.trebs) ? snap.trebs : [];
   while (net.clientTrebMeshes.length < trebs.length) {
     const rock = new THREE.Mesh(
@@ -560,7 +881,7 @@ function applyHostSnapshot(snap) {
     seenDefIds.add(sd.id);
     let def = ctx.defenders.find(u => u.id === sd.id);
     if (!def) {
-      const model = ctx.createStickmanModel(true, sd.c, state.armoryLvl, state.smithyLvl);
+      const model = ctx.createStickmanModel(true, sd.c, state.armoryLvl, state.smithyLvl, sd.ow);
       model.root.position.set(sd.x, sd.y, sd.z);
       ctx.scene.add(model.root);
       const hitMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 2.5, 8), new THREE.MeshBasicMaterial({ visible: false }));
@@ -574,7 +895,7 @@ function applyHostSnapshot(snap) {
       ctx.markersContainer.appendChild(badgeEl);
       const maxSh = Math.round(140 * (1 + (state.armoryLvl - 1) * 0.45));
       def = {
-        id: sd.id, name: sd.n, unitClass: sd.c, wallId: sd.w,
+        id: sd.id, name: sd.n, unitClass: sd.c, wallId: sd.w, ownerSide: sd.ow,
         pos: new THREE.Vector3(sd.x, sd.y, sd.z), targetPos: new THREE.Vector3(sd.x, sd.y, sd.z),
         yaw: sd.yaw, hp: sd.hp, maxHp: sd.mhp, shieldHp: maxSh, maxShieldHp: maxSh,
         xp: sd.xp, order: sd.o, stridePhase: 0, model, hitMesh, badgeEl,
@@ -583,6 +904,10 @@ function applyHostSnapshot(snap) {
       ctx.defenders.push(def);
     } else {
       def.hp = sd.hp; def.maxHp = sd.mhp; def.xp = sd.xp; def.order = sd.o; def.wallId = sd.w;
+      if (def.ownerSide !== sd.ow) {
+        def.ownerSide = sd.ow;
+        ctx.updateDefenderFactionColor(def);
+      }
       if (def.id !== state.possessedDefenderId) {
         net.remoteLerpTargets.set('d_' + sd.id, { pos: new THREE.Vector3(sd.x, sd.y, sd.z), yaw: sd.yaw });
       }
@@ -670,10 +995,11 @@ function updateNetClientInterpolation(dt, elapsed) {
 
 export function netTick(dt, elapsed) {
   if (net.role === 'HOST') {
+    syncHostPersonalHud();
     net.syncTimer += dt;
     if (net.syncTimer >= 0.065 && net.clients.size > 0) {
       net.syncTimer = 0;
-      broadcastCoop(buildHostSnapshot());
+      sendSnapshotToAllClients();
     }
   } else if (net.role === 'CLIENT') {
     updateNetClientInterpolation(dt, elapsed);

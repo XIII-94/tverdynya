@@ -148,6 +148,12 @@
           <div id="ui-gold" class="font-bold text-yellow-400 text-xs md:text-sm">340</div>
         </div>
       </div>
+      <div id="ui-treasury-hud" class="hidden flex items-center gap-1.5 bg-amber-950/50 border border-amber-500/40 rounded-lg px-2 py-1" title="Общая казна Детинца (на Кузницу, Бронную, Промыслы, Лекарню и Терем)">
+        <span class="text-xs">🏛️</span>
+        <div class="text-[10px] font-bold text-amber-200 whitespace-nowrap">
+          <span id="ui-tr-wood">150</span>🪵 <span id="ui-tr-stone">120</span>🪨 <span id="ui-tr-gold">180</span>👑
+        </div>
+      </div>
 
       <button id="btn-start-wave" class="btn-crimson rounded-lg px-3.5 py-2 font-bold text-xs md:text-sm text-white shadow-lg flex items-center gap-1.5 cursor-pointer">
         <span>📯</span> <span>К бою!</span>
@@ -327,6 +333,10 @@
           <span>🏰 Укрепить/ремонт Терема</span>
           <span id="cost-keep-repair" class="text-amber-300">60🪵 40🪨</span>
         </button>
+        <button id="btn-donate-treasury" class="hidden btn-slavic w-full rounded-lg mt-1 py-1 px-2 text-[10px] font-semibold text-amber-200 cursor-pointer flex items-center justify-between border-amber-500/50">
+          <span>💰 Взнос в общую казну Детинца</span>
+          <span class="text-amber-300">25🪵 20🪨 25👑</span>
+        </button>
         <div class="grid grid-cols-3 gap-1 mt-1">
           <button id="btn-sel-archers" class="btn-slavic rounded-lg py-1 px-1 text-[9px] font-semibold text-sky-200 cursor-pointer">🏹 Лучники</button>
           <button id="btn-sel-melee" class="btn-slavic rounded-lg py-1 px-1 text-[9px] font-semibold text-amber-200 cursor-pointer">⚔️ Пехота</button>
@@ -340,9 +350,15 @@
 
     <!-- Карточка выбранной стены или башни -->
     <div id="wall-panel" class="panel-glass rounded-xl p-2.5 w-full md:w-[325px] pointer-events-auto">
-      <div class="flex items-center justify-between mb-1">
-        <span id="ui-wall-name" class="font-epic text-sm font-bold text-amber-300">Северная стена</span>
-        <span id="ui-wall-lvl" class="text-[11px] px-2 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-500/40">Ур. 1: Частокол</span>
+      <div class="flex items-center justify-between mb-1 gap-1">
+        <div class="min-w-0">
+          <span id="ui-wall-name" class="font-epic text-sm font-bold text-amber-300">Северная стена</span>
+          <div id="ui-wall-owner" class="hidden text-[10px] font-bold text-sky-300 truncate"></div>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          <button id="btn-ping-help" class="hidden btn-crimson rounded px-1.5 py-0.5 text-[10px] font-bold text-white cursor-pointer" title="Позвать союзников на помощь к этой стене">🆘</button>
+          <span id="ui-wall-lvl" class="text-[11px] px-2 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-500/40">Ур. 1: Частокол</span>
+        </div>
       </div>
 
       <div id="wall-hp-wrap" class="mb-2">
@@ -618,7 +634,19 @@
       </div>
 
       <div class="text-[11px] text-stone-400 mb-1.5">Распределение по стенам:</div>
-      <div id="coop-slots" class="space-y-1.5 mb-2"></div>
+      <div id="coop-slots" class="space-y-1.5 mb-3"></div>
+
+      <div id="coop-vote-box" class="hidden bg-black/55 rounded-xl p-2.5 border border-amber-500/40 mb-3">
+        <div class="text-[11px] font-bold text-amber-300 mb-1.5">🗳️ Игроков 3 — кому достанется 4-я стена (<span id="coop-vote-wall-name"></span>)?</div>
+        <div id="coop-vote-options" class="grid grid-cols-2 gap-1.5"></div>
+      </div>
+
+      <button id="btn-coop-start" class="hidden btn-crimson w-full rounded-xl py-2.5 text-sm font-epic font-extrabold tracking-wider text-white cursor-pointer shadow-lg">
+        ⚔️ НАЧАТЬ ОБОРОНУ ВМЕСТЕ
+      </button>
+      <div id="coop-wait-hint" class="hidden text-center text-xs font-semibold text-amber-300 py-2 bg-black/45 rounded-xl border border-amber-500/30">
+        ⏳ Ожидаем, пока хост нажмёт «Начать оборону»...
+      </div>
     </div>
   </div>
 

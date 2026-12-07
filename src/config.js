@@ -71,7 +71,12 @@ export const state = {
   formation: 'LINE',
   inMenu: true,
   difficultyMult: 1.0,
-  gameOver: false
+  gameOver: false,
+  treasury: { wood: 160, stone: 130, gold: 180 },
+  myWalls: ['north', 'east', 'south', 'west'],
+  botWalls: [],
+  wallOwners: { north: null, east: null, south: null, west: null },
+  helpPings: []
 };
 
 export const spawnQueue = [];
@@ -80,3 +85,11 @@ export const trebuchetShots = [];
 export let trebuchetTimer = 9.0;
 export function setTrebuchetTimer(v) { trebuchetTimer = v; }
 
+
+export const SIDE_COLORS = {
+  north: { name: 'Синяя',      hex: 0x3b82f6, css: '#60a5fa', badge: 'text-sky-300',     dot: '🔵' },
+  east:  { name: 'Изумрудная', hex: 0x22c55e, css: '#4ade80', badge: 'text-emerald-300', dot: '🟢' },
+  south: { name: 'Золотая',    hex: 0xeab308, css: '#facc15', badge: 'text-amber-300',   dot: '🟡' },
+  west:  { name: 'Пурпурная',  hex: 0xa855f7, css: '#c084fc', badge: 'text-purple-300',  dot: '🟣' },
+  bot:   { name: 'ИИ-Наместник', hex: 0x64748b, css: '#94a3b8', badge: 'text-stone-400', dot: '🤖' }
+};
