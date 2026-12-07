@@ -1,0 +1,15 @@
+{
+  "name": "tverdynya-siege",
+  "version": "2.6.1",
+  "private": true,
+  "type": "module",
+  "description": "Твердыня: Осада Орды — 3D RTS + Bannerlord FPS браузерная игра с кооперативом на 4 стены",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "vite": "^5.4.0"
+  }
+}

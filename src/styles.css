@@ -1,0 +1,115 @@
+* { box-sizing: border-box; user-select: none; }
+body, html {
+  margin: 0; padding: 0; width: 100%; height: 100%;
+  overflow: hidden; background-color: #101411;
+  font-family: 'Inter', sans-serif; color: #f3efe6;
+}
+.font-epic { font-family: 'Cinzel', serif; }
+#game-canvas { display: block; width: 100vw; height: 100vh; }
+
+.panel-glass {
+  background: rgba(16, 20, 18, 0.88);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(212, 175, 55, 0.35);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.7);
+}
+.btn-slavic {
+  background: linear-gradient(180deg, #29332e 0%, #19201d 100%);
+  border: 1px solid rgba(212, 175, 55, 0.42);
+  transition: all 0.14s ease;
+}
+.btn-slavic:hover:not(:disabled) {
+  background: linear-gradient(180deg, #38463f 0%, #232d28 100%);
+  border-color: #f0c954;
+  transform: translateY(-1px);
+}
+.btn-slavic:active:not(:disabled) { transform: translateY(1px); }
+.btn-slavic:disabled { opacity: 0.38; cursor: not-allowed; }
+.btn-slavic.active-order {
+  background: linear-gradient(180deg, #4a3b18 0%, #29200b 100%);
+  border-color: #fbbf24;
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.35);
+}
+
+.btn-crimson {
+  background: linear-gradient(180deg, #881b1b 0%, #450a0a 100%);
+  border: 1px solid #f87171;
+}
+.btn-crimson:hover:not(:disabled) {
+  background: linear-gradient(180deg, #a61c1c 0%, #5c0d0d 100%);
+  box-shadow: 0 0 16px rgba(239, 68, 68, 0.55);
+}
+
+/* Всплывающие маркеры Stick War */
+.floating-marker {
+  position: absolute;
+  pointer-events: none;
+  font-weight: 800;
+  text-shadow: 0 2px 4px #000, 0 0 10px rgba(0,0,0,0.95);
+  transform: translate(-50%, -50%);
+  animation: floatUp 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  z-index: 40;
+  white-space: nowrap;
+}
+@keyframes floatUp {
+  0% { opacity: 1; transform: translate(-50%, -25%) scale(0.75); }
+  22% { transform: translate(-50%, -65%) scale(1.15); }
+  100% { opacity: 0; transform: translate(-50%, -145%) scale(0.95); }
+}
+
+/* Полоски ХП в стиле Stick War над юнитами */
+.unit-badge {
+  position: absolute;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  z-index: 20;
+}
+.stick-hp-bar {
+  width: 44px; height: 6px;
+  background: #dc2626;
+  border: 1.5px solid #09090b;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.stick-hp-fill {
+  height: 100%;
+  background: #22c55e;
+  transition: width 0.1s linear;
+}
+
+/* Прицел Mount & Blade: Bannerlord */
+#bannerlord-reticle {
+  position: fixed; top: 50%; left: 50%;
+  width: 104px; height: 104px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 35;
+}
+.dir-arrow {
+  position: absolute;
+  width: 0; height: 0;
+  opacity: 0.2;
+  transition: opacity 0.08s;
+}
+.dir-arrow.active {
+  opacity: 0.95;
+  filter: drop-shadow(0 0 6px #fbbf24);
+}
+.dir-up { top: 4px; left: 44px; border-left: 8px solid transparent; border-right: 8px solid transparent; border-bottom: 12px solid #fbbf24; }
+.dir-down { bottom: 4px; left: 44px; border-left: 8px solid transparent; border-right: 8px solid transparent; border-top: 12px solid #fbbf24; }
+.dir-left { left: 4px; top: 44px; border-top: 8px solid transparent; border-bottom: 8px solid transparent; border-right: 12px solid #fbbf24; }
+.dir-right { right: 4px; top: 44px; border-top: 8px solid transparent; border-bottom: 8px solid transparent; border-left: 12px solid #fbbf24; }
+
+/* Рамка выделения RTS */
+#selection-box {
+  position: fixed;
+  border: 2px solid #34d399;
+  background: rgba(52, 211, 153, 0.18);
+  box-shadow: 0 0 12px rgba(52, 211, 153, 0.35);
+  pointer-events: none;
+  z-index: 45;
+}
+
