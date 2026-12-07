@@ -11,7 +11,7 @@ import {
 import {
   net, bindCoopContext, renderCoopSlots, startCoopHost, joinCoopRoom,
   disconnectCoop, broadcastCoop, sendToHost, netTick,
-  canControlWall, canControlDefender, getWalletForSide, getMyControlledWalls, syncHostPersonalHud, togglePlayerReady
+  canControlWall, canControlDefender, isRemotePossessed, getWalletForSide, getMyControlledWalls, syncHostPersonalHud, togglePlayerReady, launchCoopMatchFromHost
 } from './coop.js';
 
 const LANG_STORAGE_KEY = 'tverdynya_lang_v1';
@@ -2791,6 +2791,16 @@ function fireArrow(origin, velocity, isAlly, damage, ownerDefender = null, isBal
 
   scene.add(arrowGroup);
 
+  if (net.role === 'HOST' && net.clients.size > 0) {
+    broadcastCoop({
+      type: 'ARROW_SPAWN',
+      ox: +origin.x.toFixed(2), oy: +origin.y.toFixed(2), oz: +origin.z.toFixed(2),
+      vx: +velocity.x.toFixed(2), vy: +velocity.y.toFixed(2), vz: +velocity.z.toFixed(2),
+      isAlly: Boolean(isAlly), dmg: Math.round(damage),
+      ownerId: ownerDefender ? ownerDefender.id : null,
+      bolt: Boolean(isBallistaBolt)
+    });
+  }
   if (arrows.length >= 95) { const oldA = arrows.shift(); scene.remove(oldA.mesh); }
   arrows.push({
     mesh: arrowGroup,
@@ -3944,7 +3954,10 @@ function updateFPSPlayer(dt, elapsed) {
           camera.updateProjectionMatrix();
         }
 
+        def.yaw = fpsCtrl.yaw;
+        def.isBlocking = fpsCtrl.isBlocking;
         def.model.root.position.copy(def.pos);
+        def.model.root.rotation.y = def.yaw;
         camera.position.set(def.pos.x + rgt.x * bobX + shakeX, def.pos.y + 1.85 + bobY + shakeY, def.pos.z + rgt.z * bobX);
         camera.rotation.set(
           fpsCtrl.pitch + fpsCtrl.camRecoilPitch,
@@ -4317,7 +4330,7 @@ function updateSimulation(dt, elapsed) {
   }
 
   defenders.forEach(def => {
-    if (def.hp <= 0 || def.id === state.possessedDefenderId) return;
+    if (def.hp <= 0 || def.id === state.possessedDefenderId || isRemotePossessed(def.id)) return;
     const homeWall = walls[def.wallId];
     if (homeWall && homeWall.hp <= 0 && !def.breachRetreated) {
       def.breachRetreated = true;
@@ -5840,6 +5853,7 @@ function startGameFromMenu() {
   const mm = document.getElementById('minimap-panel');
   if (mm) mm.classList.add('sm:block');
 
+  if (net.role === 'HOST' && net.clients.size > 0) launchCoopMatchFromHost();
   sfx.order();
   updateTutorialBanner();
   updateUI();
@@ -6475,7 +6489,6 @@ function animate() {
         if (a.pos.y <= 0.08) a.stuck = true;
       }
     }
-    netTick(rawDt, elapsed);
   } else if (state.mode === 'RTS') {
     // На тактической паузе в RTS можно свободно осматривать крепость
     const camSpd = 26 * rawDt;
@@ -6490,6 +6503,7 @@ function animate() {
     rtsCam.target.clampScalar(-24, 24);
     updateRTSCamera();
   }
+  netTick(rawDt, elapsed);
   renderer.render(scene, camera);
   updateScreenBadges();
   updateMinimap();

@@ -68,6 +68,17 @@ export function canControlWall(wallId) {
   return getMyControlledWalls().includes(wallId);
 }
 
+
+export function isRemotePossessed(defId) {
+  if (net.role === 'HOST') {
+    for (const c of net.clients.values()) {
+      if (c.possessedId === defId) return true;
+    }
+    return false;
+  }
+  return Boolean(net.remotePeers && net.remotePeers.some(p => p.defId === defId));
+}
+
 export function canControlDefender(def) {
   if (!def) return false;
   if (net.role === 'SOLO') return true;
@@ -194,6 +205,29 @@ export function syncHostPersonalHud() {
   }
 }
 
+
+export function launchCoopMatchFromHost() {
+  if (net.role !== 'HOST') return;
+  recomputeWallAssignmentsOnHost();
+  ensureHostWallets();
+  syncHostPersonalHud();
+  document.getElementById('coop-modal')?.classList.add('hidden');
+  if (state.inMenu) ctx.startGameFromMenu();
+  ctx.selectWall(net.mySide);
+  const wallCamAngles = { north: 0, east: -Math.PI / 2, south: Math.PI, west: Math.PI / 2 };
+  ctx.rtsCam.angle = wallCamAngles[net.mySide] || 0;
+  broadcastCoop({
+    type: 'START_COOP_GAME',
+    assign: net.wallAssignment,
+    names: net.sides,
+    players: net.players,
+    fourthWallId: net.fourthWallId,
+    votes: net.votes
+  });
+  if (net.clients.size > 0) sendSnapshotToAllClients();
+  ctx.updateUI();
+}
+
 export function bindCoopContext(gameCtx) {
   ctx = gameCtx;
   try {
@@ -208,27 +242,7 @@ export function bindCoopContext(gameCtx) {
 
   const startCoopBtn = document.getElementById('btn-coop-start');
   if (startCoopBtn) {
-    startCoopBtn.onclick = () => {
-      if (net.role !== 'HOST') return;
-      recomputeWallAssignmentsOnHost();
-      ensureHostWallets();
-      syncHostPersonalHud();
-      document.getElementById('coop-modal')?.classList.add('hidden');
-      if (state.inMenu) ctx.startGameFromMenu();
-      ctx.selectWall(net.mySide);
-      const wallCamAngles = { north: 0, east: -Math.PI / 2, south: Math.PI, west: Math.PI / 2 };
-      ctx.rtsCam.angle = wallCamAngles[net.mySide] || 0;
-      broadcastCoop({
-        type: 'START_COOP_GAME',
-        assign: net.wallAssignment,
-        names: net.sides,
-        players: net.players,
-        fourthWallId: net.fourthWallId,
-        votes: net.votes
-      });
-      if (net.clients.size > 0) sendSnapshotToAllClients();
-      ctx.updateUI();
-    };
+    startCoopBtn.onclick = () => launchCoopMatchFromHost();
   }
 
   const copyBtn = document.getElementById('btn-coop-copy');
@@ -564,6 +578,14 @@ function sendSnapshotToAllClients() {
   });
 }
 
+
+function canClientControlDef(clientInfo, def) {
+  if (!clientInfo || !def) return false;
+  const owner = def.ownerSide || def.wallId;
+  if (owner === clientInfo.side) return true;
+  return net.wallAssignment[def.wallId] === clientInfo.side;
+}
+
 function handleHostReceive(conn, msg) {
   if (!msg || !msg.type) return;
   if (msg.type === 'JOIN') {
@@ -664,10 +686,10 @@ function handleHostReceive(conn, msg) {
     else if (msg.action === 'sortie') ctx.launchSortie(msg.wallId);
     else if (msg.action === 'volley') ctx.triggerArrowVolley(msg.wallId);
   } else if (msg.type === 'CMD_ORDER') {
-    const targets = ctx.defenders.filter(d => d.hp > 0 && msg.ids.includes(d.id) && (d.ownerSide || d.wallId) === clientInfo.side);
+    const targets = ctx.defenders.filter(d => d.hp > 0 && msg.ids.includes(d.id) && canClientControlDef(clientInfo, d));
     targets.forEach(d => { d.order = msg.order; });
   } else if (msg.type === 'CMD_MOVE') {
-    const selected = ctx.defenders.filter(d => d.hp > 0 && msg.ids.includes(d.id) && (d.ownerSide || d.wallId) === clientInfo.side);
+    const selected = ctx.defenders.filter(d => d.hp > 0 && msg.ids.includes(d.id) && canClientControlDef(clientInfo, d));
     selected.forEach(d => {
       const tp = new THREE.Vector3(msg.x, msg.y, msg.z);
       ctx.resolveEntityCollisions(tp, 0.55, false);
@@ -676,7 +698,7 @@ function handleHostReceive(conn, msg) {
     });
   } else if (msg.type === 'CMD_FPS_CLAIM') {
     const d = ctx.defenders.find(u => u.id === msg.id && u.hp > 0);
-    if (!d || (d.ownerSide || d.wallId) !== clientInfo.side) return;
+    if (!d || !canClientControlDef(clientInfo, d)) return;
     const busyByHost = state.possessedDefenderId === msg.id;
     const busyByOther = Array.from(net.clients.entries()).some(([pid, c]) => pid !== conn.peer && c.possessedId === msg.id);
     if (!busyByHost && !busyByOther) clientInfo.possessedId = msg.id;
@@ -684,10 +706,12 @@ function handleHostReceive(conn, msg) {
     clientInfo.possessedId = null;
   } else if (msg.type === 'CMD_FPS_SYNC') {
     const d = ctx.defenders.find(u => u.id === msg.id && u.hp > 0);
-    if (d && (d.ownerSide || d.wallId) === clientInfo.side) {
+    if (d && canClientControlDef(clientInfo, d)) {
       clientInfo.possessedId = msg.id;
       d.pos.set(msg.x, msg.y, msg.z);
       d.yaw = msg.yaw;
+      d.isBlocking = Boolean(msg.blk);
+      if (msg.atk) d.attackTimer = d.attackDuration;
       d.targetPos.copy(d.pos);
       d.waypoints = [d.pos.clone()];
     }
@@ -765,6 +789,15 @@ function handleClientReceive(msg) {
     state.waveHeadshots = msg.waveHeadshots || 0;
     state.waveFallen = msg.waveFallen || [];
     ctx.showWaveReport(msg.clearedWave, msg.rw, msg.rs, msg.rg);
+  } else if (msg.type === 'ARROW_SPAWN') {
+    if (msg.ownerId !== state.possessedDefenderId) {
+      const ownerDef = msg.ownerId ? ctx.defenders.find(d => d.id === msg.ownerId) : null;
+      ctx.fireArrow(
+        new THREE.Vector3(msg.ox, msg.oy, msg.oz),
+        new THREE.Vector3(msg.vx, msg.vy, msg.vz),
+        msg.isAlly, msg.dmg, ownerDef || null, msg.bolt
+      );
+    }
   } else if (msg.type === 'SNAPSHOT') {
     applyHostSnapshot(msg);
   }
@@ -820,11 +853,11 @@ function buildHostSnapshot(targetSide) {
     d: ctx.defenders.filter(d => d.hp > 0).map(d => ({
       id: d.id, n: d.name, c: d.unitClass, w: d.wallId, ow: d.ownerSide || d.wallId,
       x: +d.pos.x.toFixed(2), y: +d.pos.y.toFixed(2), z: +d.pos.z.toFixed(2),
-      yaw: +d.yaw.toFixed(2), hp: Math.round(d.hp), mhp: d.maxHp, xp: d.xp, o: d.order
+      yaw: +d.yaw.toFixed(2), hp: Math.round(d.hp), mhp: d.maxHp, xp: d.xp, o: d.order, atk: d.attackTimer > 0 ? 1 : 0, blk: d.isBlocking ? 1 : 0
     })),
     e: ctx.enemies.filter(e => e.hp > 0).map(e => ({
       id: e.id, s: e.sideId, t: e.type, x: +e.pos.x.toFixed(2), y: +e.pos.y.toFixed(2), z: +e.pos.z.toFixed(2),
-      yaw: +e.yaw.toFixed(2), hp: Math.round(e.hp), mhp: e.maxHp
+      yaw: +e.yaw.toFixed(2), hp: Math.round(e.hp), mhp: e.maxHp, atk: e.attackTimer > 0 ? 1 : 0, blk: e.isBlocking ? 1 : 0
     }))
   };
 }
@@ -952,6 +985,8 @@ function applyHostSnapshot(snap) {
       ctx.defenders.push(def);
     } else {
       def.hp = sd.hp; def.maxHp = sd.mhp; def.xp = sd.xp; def.order = sd.o; def.wallId = sd.w;
+      def.isBlocking = Boolean(sd.blk);
+      if (sd.atk && (!def.attackTimer || def.attackTimer <= 0)) def.attackTimer = def.attackDuration || 0.52;
       if (def.ownerSide !== sd.ow) {
         def.ownerSide = sd.ow;
         ctx.updateDefenderFactionColor(def);
@@ -1002,6 +1037,8 @@ function applyHostSnapshot(snap) {
       ctx.enemies.push(en);
     } else {
       en.hp = se.hp; en.maxHp = se.mhp;
+      en.isBlocking = Boolean(se.blk);
+      if (se.atk && (!en.attackTimer || en.attackTimer <= 0)) en.attackTimer = en.attackDuration || 0.56;
       net.remoteLerpTargets.set('e_' + se.id, { pos: new THREE.Vector3(se.x, se.y, se.z), yaw: se.yaw });
     }
   });
@@ -1072,7 +1109,9 @@ export function netTick(dt, elapsed) {
             x: +def.pos.x.toFixed(2),
             y: +def.pos.y.toFixed(2),
             z: +def.pos.z.toFixed(2),
-            yaw: +ctx.fpsCtrl.yaw.toFixed(2)
+            yaw: +ctx.fpsCtrl.yaw.toFixed(2),
+            blk: ctx.fpsCtrl.isBlocking ? 1 : 0,
+            atk: ctx.fpsCtrl.swingAnim > 0.6 ? 1 : 0
           });
         }
       }
