@@ -27,6 +27,49 @@ export const net = {
 
 let ctx = null;
 
+// Локальный транспорт через BroadcastChannel (мгновенный коннект для 2 вкладок одного браузера)
+let hostBc = null;
+const bcPeers = new Map(); // remoteId -> LocalBcConn
+let clientBc = null;
+
+class LocalBcConn {
+  constructor(channel, localId, remoteId) {
+    this.channel = channel;
+    this.localId = localId;
+    this.peer = remoteId;
+    this.open = true;
+    this._handlers = { data: [], close: [], open: [], error: [] };
+  }
+  on(ev, fn) {
+    if (this._handlers[ev]) this._handlers[ev].push(fn);
+  }
+  emit(ev, arg) {
+    (this._handlers[ev] || []).forEach(fn => { try { fn(arg); } catch (e) {} });
+  }
+  send(payload) {
+    if (!this.open) return;
+    try {
+      this.channel.postMessage({ _bc: 'DATA', from: this.localId, to: this.peer, payload });
+    } catch (e) {}
+  }
+  close() {
+    if (!this.open) return;
+    this.open = false;
+    try {
+      this.channel.postMessage({ _bc: 'BYE', from: this.localId, to: this.peer });
+    } catch (e) {}
+    this.emit('close');
+  }
+}
+
+function closeBroadcastChannels() {
+  bcPeers.forEach(c => { c.open = false; });
+  bcPeers.clear();
+  if (hostBc) { try { hostBc.close(); } catch (e) {} hostBc = null; }
+  if (clientBc) { try { clientBc.close(); } catch (e) {} clientBc = null; }
+}
+
+
 
 export function recomputeReadyStateOnHost() {
   if (net.role !== 'HOST') return;
@@ -233,7 +276,11 @@ export function bindCoopContext(gameCtx) {
   try {
     const roomParam = new URLSearchParams(window.location.search).get('room');
     const input = document.getElementById('coop-room-input');
-    if (roomParam && input) input.value = roomParam.trim().toUpperCase();
+    if (roomParam && input) {
+      input.value = roomParam.trim().toUpperCase();
+      document.getElementById('coop-modal')?.classList.remove('hidden');
+      setNetStatus(`Код комнаты ${input.value} подставлен — выберите стену и нажмите «Войти»`, 'text-amber-300');
+    }
   } catch (e) {}
 
   const advBtn = document.getElementById('btn-coop-adv-toggle');
@@ -420,6 +467,41 @@ export function startCoopHost(retryCount = 0) {
   ensureHostWallets();
   recomputeWallAssignmentsOnHost();
 
+  // Запускаем локальный BroadcastChannel сразу (работает даже без PeerJS в 2 вкладках)
+  if (typeof BroadcastChannel !== 'undefined') {
+    const hostId = 'BC_HOST_' + net.roomCode;
+    hostBc = new BroadcastChannel('tverdynya_room_' + net.roomCode);
+    hostBc.onmessage = (ev) => {
+      const m = ev.data;
+      if (!m || !m._bc) return;
+      if (m._bc === 'SYN' && m.from) {
+        let conn = bcPeers.get(m.from);
+        if (!conn) {
+          conn = new LocalBcConn(hostBc, hostId, m.from);
+          bcPeers.set(m.from, conn);
+          conn.on('close', () => {
+            bcPeers.delete(m.from);
+            net.clients.delete(conn.peer);
+            delete net.votes[conn.peer];
+            delete net.readyMap[conn.peer];
+            recomputeReadyStateOnHost();
+            recomputeWallAssignmentsOnHost();
+            broadcastRoster();
+            renderCoopSlots();
+            ctx.updateUI();
+          });
+        }
+        hostBc.postMessage({ _bc: 'ACK', from: hostId, to: m.from });
+      } else if (m._bc === 'DATA' && m.to === hostId) {
+        const conn = bcPeers.get(m.from);
+        if (conn) handleHostReceive(conn, m.payload);
+      } else if (m._bc === 'BYE' && m.to === hostId) {
+        const conn = bcPeers.get(m.from);
+        if (conn) { conn.open = false; conn.emit('close'); }
+      }
+    };
+  }
+
   setNetStatus(`Создание комнаты ${net.roomCode}...`, 'text-amber-300');
   const peer = createPeerInstance(net.roomCode);
   net.peer = peer;
@@ -466,7 +548,7 @@ export function startCoopHost(retryCount = 0) {
       startCoopHost(retryCount + 1);
       return;
     }
-    setNetStatus(`Ошибка сети: ${err.type || err.message}`, 'text-red-400');
+    setNetStatus(hostBc ? `Комната ${net.roomCode} (локальный режим вкладок; PeerJS: ${err.type || err.message})` : `Ошибка сети: ${err.type || err.message}`, hostBc ? 'text-amber-300' : 'text-red-400');
   });
   renderCoopSlots();
 }
@@ -487,21 +569,53 @@ export function joinCoopRoom() {
   net.roomCode = code;
   setNetStatus(`Подключение к ${code}...`, 'text-amber-300');
 
+  let connectedVia = null;
+  if (typeof BroadcastChannel !== 'undefined') {
+    const localId = 'BC_CL_' + Math.random().toString(36).slice(2, 8);
+    clientBc = new BroadcastChannel('tverdynya_room_' + code);
+    clientBc.onmessage = (ev) => {
+      const m = ev.data;
+      if (!m || !m._bc || m.to !== localId) return;
+      if (m._bc === 'ACK' && !connectedVia) {
+        connectedVia = 'BC';
+        clearTimeout(net.connectTimeout);
+        const bcConn = new LocalBcConn(clientBc, localId, m.from);
+        net.hostConn = bcConn;
+        bcConn.send({ type: 'JOIN', name: ctx.getPlayerName(), side: wantedSide });
+      } else if (m._bc === 'DATA' && connectedVia === 'BC') {
+        handleClientReceive(m.payload);
+      } else if (m._bc === 'BYE' && connectedVia === 'BC') {
+        setNetStatus('Соединение с хостом потеряно', 'text-red-400');
+        net.role = 'SOLO';
+        state.myWalls = ['north', 'east', 'south', 'west'];
+        state.botWalls = [];
+        renderCoopSlots();
+        ctx.updateUI();
+      }
+    };
+    clientBc.postMessage({ _bc: 'SYN', from: localId });
+  }
+
   const peer = createPeerInstance();
   net.peer = peer;
 
   net.connectTimeout = setTimeout(() => {
-    if (net.role === 'CLIENT' && (!net.hostConn || !net.hostConn.open)) {
+    if (net.role === 'CLIENT' && !connectedVia && (!net.hostConn || !net.hostConn.open)) {
       setNetStatus('Не удалось установить P2P-канал за 12с. Проверьте код или добавьте TURN в ⚙️.', 'text-red-400');
     }
   }, 12000);
 
   peer.on('open', () => {
+    if (connectedVia === 'BC') return;
     const conn = peer.connect(code, { reliable: true });
+    if (connectedVia === 'BC') { try { conn.close(); } catch (e) {} return; }
     net.hostConn = conn;
     attachIceDiagnostics(conn, 'Хост');
 
     conn.on('open', () => {
+      if (connectedVia === 'BC') { try { conn.close(); } catch (e) {} return; }
+      connectedVia = 'PEER';
+      if (clientBc) { try { clientBc.close(); } catch (e) {} clientBc = null; }
       clearTimeout(net.connectTimeout);
       conn.send({ type: 'JOIN', name: ctx.getPlayerName(), side: wantedSide });
     });
@@ -532,6 +646,7 @@ export function joinCoopRoom() {
 
 export function disconnectCoop() {
   clearTimeout(net.connectTimeout);
+  closeBroadcastChannels();
   if (net.hostConn) { try { net.hostConn.close(); } catch (e) {} net.hostConn = null; }
   net.clients.forEach(c => { try { c.conn.close(); } catch (e) {} });
   net.clients.clear();
@@ -979,7 +1094,7 @@ function applyHostSnapshot(snap) {
         id: sd.id, name: sd.n, unitClass: sd.c, wallId: sd.w, ownerSide: sd.ow,
         pos: new THREE.Vector3(sd.x, sd.y, sd.z), targetPos: new THREE.Vector3(sd.x, sd.y, sd.z),
         yaw: sd.yaw, hp: sd.hp, maxHp: sd.mhp, shieldHp: maxSh, maxShieldHp: maxSh,
-        xp: sd.xp, order: sd.o, stridePhase: 0, model, hitMesh, badgeEl,
+        xp: sd.xp, order: sd.o, stridePhase: 0, attackTimer: 0, attackDuration: 0.52, attackDir: 'UP', hitFlinch: 0, isBlocking: false, inCombat: false, waypoints: [], knockVel: new THREE.Vector3(), model, hitMesh, badgeEl,
         hpFillEl: badgeEl.querySelector('.stick-hp-fill')
       };
       ctx.defenders.push(def);
@@ -1031,7 +1146,7 @@ function applyHostSnapshot(snap) {
       en = {
         id: se.id, sideId: se.s, type: se.t,
         pos: new THREE.Vector3(se.x, se.y, se.z), yaw: se.yaw,
-        hp: se.hp, maxHp: se.mhp, stridePhase: 0, model: modelObj, badgeEl,
+        hp: se.hp, maxHp: se.mhp, stridePhase: 0, attackTimer: 0, attackDuration: 0.56, attackDir: 'UP', hitFlinch: 0, isBlocking: false, inCombat: false, model: modelObj, badgeEl,
         hpFillEl: badgeEl.querySelector('.stick-hp-fill')
       };
       ctx.enemies.push(en);
@@ -1093,6 +1208,7 @@ export function netTick(dt, elapsed) {
     net.syncTimer += dt;
     if (net.syncTimer >= 0.065 && net.clients.size > 0) {
       net.syncTimer = 0;
+      net.txCount = (net.txCount || 0) + 1;
       sendSnapshotToAllClients();
     }
   } else if (net.role === 'CLIENT') {
