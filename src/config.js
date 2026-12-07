@@ -76,7 +76,11 @@ export const state = {
   myWalls: ['north', 'east', 'south', 'west'],
   botWalls: [],
   wallOwners: { north: null, east: null, south: null, west: null },
-  helpPings: []
+  helpPings: [],
+  waveCountdown: 0,
+  readyCount: 0,
+  totalPlayers: 1,
+  amIReady: false
 };
 
 export const spawnQueue = [];

@@ -16,6 +16,7 @@ export const net = {
   wallAssignment: { north: 'north', east: 'east', south: 'south', west: 'west' }, // wallId -> ownerKey ('north'|...|'BOT')
   fourthWallId: null,
   votes: {}, // playerId -> 'BOT' | playerPrimarySide
+  readyMap: {}, // 'HOST' | peerId -> boolean
   sides: { north: null, east: null, south: null, west: null },
   syncTimer: 0,
   connectTimeout: null,
@@ -25,6 +26,37 @@ export const net = {
 };
 
 let ctx = null;
+
+
+export function recomputeReadyStateOnHost() {
+  if (net.role !== 'HOST') return;
+  const ids = ['HOST', ...Array.from(net.clients.keys())];
+  let cnt = 0;
+  ids.forEach(id => { if (net.readyMap[id]) cnt++; });
+  state.readyCount = cnt;
+  state.totalPlayers = ids.length;
+  state.amIReady = Boolean(net.readyMap['HOST']);
+  if (cnt === ids.length && ids.length > 0 && !state.waveActive && !state.gameOver) {
+    if (state.waveCountdown <= 0) {
+      state.waveCountdown = 5.0;
+      sfx.horn();
+    }
+  } else {
+    state.waveCountdown = 0;
+  }
+}
+
+export function togglePlayerReady() {
+  if (net.role === 'SOLO') return;
+  if (state.waveActive || state.gameOver) return;
+  if (net.role === 'CLIENT') {
+    sendToHost({ type: 'CMD_TOGGLE_READY' });
+    return;
+  }
+  net.readyMap['HOST'] = !net.readyMap['HOST'];
+  recomputeReadyStateOnHost();
+  ctx.updateUI();
+}
 
 export function getMyControlledWalls() {
   if (net.role === 'SOLO') return ['north', 'east', 'south', 'west'];
@@ -370,6 +402,7 @@ export function startCoopHost(retryCount = 0) {
   net.role = 'HOST';
   net.wallets = {};
   net.votes = {};
+  net.readyMap = {};
   ensureHostWallets();
   recomputeWallAssignmentsOnHost();
 
@@ -397,6 +430,8 @@ export function startCoopHost(retryCount = 0) {
     conn.on('close', () => {
       net.clients.delete(conn.peer);
       delete net.votes[conn.peer];
+      delete net.readyMap[conn.peer];
+      recomputeReadyStateOnHost();
       recomputeWallAssignmentsOnHost();
       broadcastRoster();
       renderCoopSlots();
@@ -492,6 +527,7 @@ export function disconnectCoop() {
   net.players = [];
   net.wallets = {};
   net.votes = {};
+  net.readyMap = {};
   net.fourthWallId = null;
   net.wallAssignment = { north: 'north', east: 'east', south: 'south', west: 'west' };
   net.sides = { north: null, east: null, south: null, west: null };
@@ -572,6 +608,12 @@ function handleHostReceive(conn, msg) {
     recomputeWallAssignmentsOnHost();
     broadcastRoster();
     renderCoopSlots();
+  } else if (msg.type === 'CMD_TOGGLE_READY') {
+    if (!state.waveActive && !state.gameOver) {
+      net.readyMap[conn.peer] = !net.readyMap[conn.peer];
+      recomputeReadyStateOnHost();
+      ctx.updateUI();
+    }
   } else if (msg.type === 'CMD_START_WAVE') {
     if (!state.waveActive && !state.gameOver) ctx.startWave();
   } else if (msg.type === 'CMD_DONATE') {
@@ -751,7 +793,13 @@ function buildHostSnapshot(targetSide) {
       paused: state.paused,
       gameSpeed: state.gameSpeed,
       gameOver: state.gameOver,
-      helpPings: state.helpPings
+      helpPings: state.helpPings,
+      waveCountdown: +state.waveCountdown.toFixed(1),
+      readyCount: state.readyCount,
+      totalPlayers: state.totalPlayers,
+      amIReady: Boolean(net.readyMap[
+        (Array.from(net.clients.values()).find(c => c.side === targetSide)?.conn.peer) || ''
+      ])
     },
     assign: net.wallAssignment,
     names: net.sides,
@@ -996,6 +1044,15 @@ function updateNetClientInterpolation(dt, elapsed) {
 export function netTick(dt, elapsed) {
   if (net.role === 'HOST') {
     syncHostPersonalHud();
+    if (state.waveCountdown > 0 && !state.waveActive && !state.gameOver) {
+      state.waveCountdown = Math.max(0, state.waveCountdown - dt);
+      if (state.waveCountdown <= 0) {
+        net.readyMap = {};
+        state.readyCount = 0;
+        state.amIReady = false;
+        ctx.startWave(true);
+      }
+    }
     net.syncTimer += dt;
     if (net.syncTimer >= 0.065 && net.clients.size > 0) {
       net.syncTimer = 0;

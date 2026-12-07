@@ -11,7 +11,7 @@ import {
 import {
   net, bindCoopContext, renderCoopSlots, startCoopHost, joinCoopRoom,
   disconnectCoop, broadcastCoop, sendToHost, netTick,
-  canControlWall, canControlDefender, getWalletForSide, getMyControlledWalls, syncHostPersonalHud
+  canControlWall, canControlDefender, getWalletForSide, getMyControlledWalls, syncHostPersonalHud, togglePlayerReady
 } from './coop.js';
 
 const LANG_STORAGE_KEY = 'tverdynya_lang_v1';
@@ -2526,6 +2526,19 @@ function hireDefender(wallId, unitClass, explicitOwner = null) {
 }
 
 
+
+const TOWER_ADJACENT_WALLS = {
+  nw: ['north', 'west'],
+  ne: ['north', 'east'],
+  se: ['south', 'east'],
+  sw: ['south', 'west']
+};
+function canControlTower(towerId) {
+  if (net.role === 'SOLO') return true;
+  const adj = TOWER_ADJACENT_WALLS[towerId] || [];
+  return adj.some(wid => canControlWall(wid));
+}
+
 function updateDefenderFactionColor(def) {
   if (!def || !def.model) return;
   const key = def.ownerSide || def.wallId;
@@ -2974,11 +2987,14 @@ function planNextWave() {
   });
 }
 
-function startWave() {
-  if (net.role === 'CLIENT') { sendToHost({ type: 'CMD_START_WAVE' }); return; }
+function startWave(forceStart = false) {
+  if (net.role !== 'SOLO' && !forceStart) { togglePlayerReady(); return; }
   clearTrebuchetShots();
   if (state.waveActive || state.gameOver) return;
   state.waveActive = true;
+  state.waveCountdown = 0;
+  state.readyCount = 0;
+  state.amIReady = false;
   state.waveKills = 0;
   state.waveHeadshots = 0;
   state.waveFallen = [];
@@ -3111,6 +3127,7 @@ function getWavePreviewText(waveNum) {
 }
 
 function refillWallGarrison(wallId) {
+  if (!canControlWall(wallId)) return;
   const w = walls[wallId];
   if (!w) return;
   const occCount = w.occupants.filter(o => o !== null).length;
@@ -3128,9 +3145,11 @@ function refillWallGarrison(wallId) {
       continue;
     }
     const costs = cls === 'archer' ? [25, 12] : (cls === 'swordsman' ? [15, 18] : [20, 24]);
-    if (state.wood >= costs[0] && state.gold >= costs[1] && hireDefender(wallId, cls)) {
-      state.wood -= costs[0];
-      state.gold -= costs[1];
+    const wallet = getWalletForSide(wallId);
+    if (wallet && wallet.wood >= costs[0] && wallet.gold >= costs[1] && hireDefender(wallId, cls)) {
+      wallet.wood -= costs[0];
+      wallet.gold -= costs[1];
+      syncHostPersonalHud();
       hired++;
     }
   }
@@ -3723,8 +3742,8 @@ function releaseFpsAttack() {
 function issueOrderToSelected(orderCode) {
   state.squadOrder = orderCode;
   const targets = state.selectedDefenderIds.length > 0
-    ? defenders.filter(d => d.hp > 0 && state.selectedDefenderIds.includes(d.id))
-    : defenders.filter(d => d.hp > 0);
+    ? defenders.filter(d => d.hp > 0 && canControlDefender(d) && state.selectedDefenderIds.includes(d.id))
+    : defenders.filter(d => d.hp > 0 && canControlDefender(d));
 
   if (net.role === 'CLIENT') {
     sendToHost({ type: 'CMD_ORDER', ids: targets.map(d => d.id), order: orderCode });
@@ -3748,7 +3767,7 @@ function issueFollowMe() {
     || defenders.find(d => state.selectedDefenderIds.includes(d.id) && d.hp > 0);
   if (!hero) return;
   const nearby = defenders
-    .filter(d => d.hp > 0 && d.id !== hero.id && d.pos.distanceTo(hero.pos) < 22)
+    .filter(d => d.hp > 0 && canControlDefender(d) && d.id !== hero.id && d.pos.distanceTo(hero.pos) < 22)
     .sort((a, b) => a.pos.distanceTo(hero.pos) - b.pos.distanceTo(hero.pos))
     .slice(0, 8);
   if (nearby.length === 0) return;
@@ -3766,7 +3785,7 @@ function issueFollowMe() {
 }
 
 function moveSelectedToPoint(hitPoint, onWall) {
-  const selected = defenders.filter(d => d.hp > 0 && state.selectedDefenderIds.includes(d.id));
+  const selected = defenders.filter(d => d.hp > 0 && canControlDefender(d) && state.selectedDefenderIds.includes(d.id));
   if (selected.length === 0) return;
   if (net.role === 'CLIENT') {
     const yGoal = (onWall === 'wall' || onWall === 'tower') ? 3.8 : 0.05;
@@ -5111,13 +5130,19 @@ function updateUI() {
   keepEl.textContent = `${Math.max(0, Math.round(state.keepHp))}`;
   keepEl.className = state.keepHp < 400 ? 'font-bold text-red-400 text-sm' : 'font-bold text-emerald-400 text-sm';
 
-  state.selectedDefenderIds = state.selectedDefenderIds.filter(id => aliveDefs.some(d => d.id === id));
+  state.selectedDefenderIds = state.selectedDefenderIds.filter(id => aliveDefs.some(d => d.id === id && canControlDefender(d)));
 
   const phaseBadge = document.getElementById('ui-phase-badge');
   const startBtn = document.getElementById('btn-start-wave');
   const fpsStartBtn = document.getElementById('btn-fps-start-wave');
   if (fpsStartBtn) {
     fpsStartBtn.classList.toggle('hidden', state.mode !== 'FPS' || state.waveActive || state.gameOver);
+    const fSp = fpsStartBtn.querySelector('span:last-child');
+    if (fSp && net.role !== 'SOLO') {
+      fSp.textContent = state.waveCountdown > 0
+        ? `Штурм через ${Math.ceil(state.waveCountdown)}с`
+        : (state.amIReady ? `✅ Готов (${state.readyCount}/${state.totalPlayers})` : `Готов! (${state.readyCount}/${state.totalPlayers}) [G]`);
+    }
   }
   const previewEl = document.getElementById('ui-wave-preview');
   if (previewEl) {
@@ -5131,11 +5156,28 @@ function updateUI() {
     phaseBadge.textContent = t('phaseAssault');
     phaseBadge.className = 'ml-1 text-[11px] px-2 py-0.5 rounded bg-red-950 text-red-200 border border-red-500/50';
     startBtn.disabled = true;
+  } else if (net.role !== 'SOLO' && state.waveCountdown > 0) {
+    const secLeft = Math.ceil(state.waveCountdown);
+    phaseBadge.textContent = `⏳ Штурм через ${secLeft}с...`;
+    phaseBadge.className = 'ml-1 text-[11px] px-2 py-0.5 rounded bg-red-950 text-amber-300 border border-amber-400 animate-pulse';
+    startBtn.disabled = false;
+    const sp = startBtn.querySelector('span:last-child');
+    if (sp) sp.textContent = `Отмена (${secLeft}с)`;
   } else {
     const sideNames = state.nextWaveSides.map(s => t('wallsShort')[s] || walls[s].name).join(', ');
     phaseBadge.textContent = `${t('phaseThreat')}: ${sideNames}`;
     phaseBadge.className = 'ml-1 text-[11px] px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-500/40';
     startBtn.disabled = false;
+    const sp = startBtn.querySelector('span:last-child');
+    if (sp) {
+      if (net.role !== 'SOLO') {
+        sp.textContent = state.amIReady
+          ? `✅ Готов (${state.readyCount}/${state.totalPlayers})`
+          : `Готов! (${state.readyCount}/${state.totalPlayers})`;
+      } else {
+        sp.textContent = t('btnFight');
+      }
+    }
   }
 
   const isCoop = net.role !== 'SOLO';
@@ -5206,7 +5248,7 @@ function updateUI() {
       bBtn.disabled = true;
     } else {
       bCost.textContent = '75🪵 45🪨';
-      bBtn.disabled = (state.wood < 75 || state.stone < 45);
+      bBtn.disabled = (!canControlTower(tw.id) || state.wood < 75 || state.stone < 45);
     }
   } else {
     wallHpWrap.classList.remove('opacity-40');
@@ -5755,7 +5797,7 @@ function toggleSpeed() {
 }
 
 function retreatSelectedToKeep() {
-  const selected = defenders.filter(d => d.hp > 0 && state.selectedDefenderIds.includes(d.id));
+  const selected = defenders.filter(d => d.hp > 0 && canControlDefender(d) && state.selectedDefenderIds.includes(d.id));
   if (!selected.length) return;
   if (net.role === 'CLIENT') {
     sendToHost({ type: 'CMD_MOVE', ids: selected.map(d => d.id), x: 0, y: 0.05, z: 7.2 });
@@ -6028,8 +6070,8 @@ document.addEventListener('pointerlockchange', () => {
 });
 
 // Привязка кнопок UI
-document.getElementById('btn-start-wave').onclick = startWave;
-document.getElementById('btn-fps-start-wave').onclick = startWave;
+document.getElementById('btn-start-wave').onclick = () => startWave(false);
+document.getElementById('btn-fps-start-wave').onclick = () => startWave(false);
 document.getElementById('btn-pause').onclick = togglePause;
 document.getElementById('btn-speed').onclick = toggleSpeed;
 document.getElementById('btn-retreat-keep').onclick = retreatSelectedToKeep;
@@ -6234,7 +6276,7 @@ document.getElementById('btn-ping-help').onclick = () => {
 };
 
 document.getElementById('btn-repair-keep').onclick = repairKeep;
-document.getElementById('btn-build-spikes').onclick = () => net.role === 'CLIENT' ? sendToHost({ type: 'CMD_WALL', action: 'spikes', wallId: state.selectedWallId }) : buildWallSpikes(state.selectedWallId);
+document.getElementById('btn-build-spikes').onclick = () => { if (!canControlWall(state.selectedWallId)) return; net.role === 'CLIENT' ? sendToHost({ type: 'CMD_WALL', action: 'spikes', wallId: state.selectedWallId }) : buildWallSpikes(state.selectedWallId); }
 // Мини-обучение (3 шага)
 let tutorialStep = safeStorageGet('tverdynya_tut_done_v1') === '1' ? 0 : 1;
 function updateTutorialBanner() {
@@ -6260,7 +6302,7 @@ function advanceTutorial(toStep) {
 }
 document.getElementById('btn-close-tutorial').onclick = () => advanceTutorial(0);
 
-document.getElementById('btn-volley').onclick = () => net.role === 'CLIENT' ? sendToHost({ type: 'CMD_WALL', action: 'volley', wallId: state.selectedWallId }) : triggerArrowVolley(state.selectedWallId);
+document.getElementById('btn-volley').onclick = () => { if (!canControlWall(state.selectedWallId)) return; net.role === 'CLIENT' ? sendToHost({ type: 'CMD_WALL', action: 'volley', wallId: state.selectedWallId }) : triggerArrowVolley(state.selectedWallId); }
 document.getElementById('btn-repair-all-walls').onclick = repairAllWalls;
 document.getElementById('btn-sel-archers').onclick = () => {
   state.selectedDefenderIds = defenders.filter(d => d.hp > 0 && d.unitClass === 'archer' && canControlDefender(d)).map(d => d.id);
@@ -6271,7 +6313,7 @@ document.getElementById('btn-sel-melee').onclick = () => {
   updateSelectionVisuals(); updateUI(); sfx.order();
 };
 
-document.getElementById('btn-sortie').onclick = () => net.role === 'CLIENT' ? sendToHost({ type: 'CMD_WALL', action: 'sortie', wallId: state.selectedWallId }) : launchSortie(state.selectedWallId);
+document.getElementById('btn-sortie').onclick = () => { if (!canControlWall(state.selectedWallId)) return; net.role === 'CLIENT' ? sendToHost({ type: 'CMD_WALL', action: 'sortie', wallId: state.selectedWallId }) : launchSortie(state.selectedWallId); }
 document.getElementById('btn-hire-spearman').onclick = () => {
   if (!canControlWall(state.selectedWallId)) return;
   if (net.role === 'CLIENT') {
@@ -6287,9 +6329,9 @@ document.getElementById('btn-hire-spearman').onclick = () => {
 document.getElementById('btn-up-eco').onclick = upgradeEco;
 document.getElementById('btn-up-med').onclick = upgradeMed;
 
-document.getElementById('btn-repair-wall').onclick = () => net.role === 'CLIENT' ? sendToHost({ type: 'CMD_WALL', action: 'repair', wallId: state.selectedWallId }) : repairWall(state.selectedWallId);
-document.getElementById('btn-upgrade-wall').onclick = () => net.role === 'CLIENT' ? sendToHost({ type: 'CMD_WALL', action: 'upgrade', wallId: state.selectedWallId }) : upgradeWall(state.selectedWallId);
-document.getElementById('btn-build-ballista').onclick = () => net.role === 'CLIENT' ? sendToHost({ type: 'CMD_WALL', action: 'ballista', wallId: state.selectedWallId, towerId: state.selectedTowerId }) : buildWallBallista(state.selectedWallId);
+document.getElementById('btn-repair-wall').onclick = () => { if (!canControlWall(state.selectedWallId)) return; net.role === 'CLIENT' ? sendToHost({ type: 'CMD_WALL', action: 'repair', wallId: state.selectedWallId }) : repairWall(state.selectedWallId); }
+document.getElementById('btn-upgrade-wall').onclick = () => { if (!canControlWall(state.selectedWallId)) return; net.role === 'CLIENT' ? sendToHost({ type: 'CMD_WALL', action: 'upgrade', wallId: state.selectedWallId }) : upgradeWall(state.selectedWallId); }
+document.getElementById('btn-build-ballista').onclick = () => { if (state.selectedTowerId ? !canControlTower(state.selectedTowerId) : !canControlWall(state.selectedWallId)) return; net.role === 'CLIENT' ? sendToHost({ type: 'CMD_WALL', action: 'ballista', wallId: state.selectedWallId, towerId: state.selectedTowerId }) : buildWallBallista(state.selectedWallId); }
 
 document.getElementById('btn-hire-archer').onclick = () => {
   if (!canControlWall(state.selectedWallId)) return;
