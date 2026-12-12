@@ -3,16 +3,45 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2319201d'/%3E%3Cpath d='M14 50V22h8v6h6v-8h8v8h6v-6h8v28H14z' fill='%23d4af37'/%3E%3Crect x='27' y='36' width='10' height='14' rx='5' fill='%23450a0a'/%3E%3C/svg%3E" />
   <title>Твердыня: Осада Орды — 3D RTS + FPS</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="https://unpkg.com/@vkontakte/vk-bridge/dist/browser.min.js"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./src/styles.css">
-</head>
+  <script type="module" crossorigin src="./assets/index-CoOeUrM4.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/three-BRaHONJU.js">
+  <link rel="modulepreload" crossorigin href="./assets/net-C76DMIPE.js">
+  <link rel="modulepreload" crossorigin href="./assets/vk-CwyVSaz_.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-DgjZbI5D.css">
 </head>
 <body>
+
+  <!-- СВЕРХЛЁГКИЙ СПЛЭШ-ЭКРАН СТУДИИ: XIII _FORGE_OF GAMES_ (< 4 KB SVG+CSS) -->
+  <div id="studio-splash" class="fixed inset-0 z-[100] bg-[#07090b] flex flex-col items-center justify-center cursor-pointer overflow-hidden transition-opacity duration-500">
+    <div class="splash-smoke"></div>
+    <div class="splash-embers" aria-hidden="true">
+      <span></span><span></span><span></span><span></span><span></span><span></span>
+      <span></span><span></span><span></span><span></span><span></span><span></span>
+    </div>
+    <div class="relative z-10 flex flex-col items-center select-none px-4">
+      <div class="splash-flash"></div>
+      <svg viewBox="0 0 360 130" class="w-64 sm:w-80 h-auto splash-logo-anim" aria-label="XIII Forge of Games">
+        <defs>
+          <linearGradient id="xiiiSteel" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#4b5563"/>
+            <stop offset="38%" stop-color="#1f2937"/>
+            <stop offset="55%" stop-color="#6b7280"/>
+            <stop offset="100%" stop-color="#111827"/>
+          </linearGradient>
+          <filter id="xiiiGlow" x="-25%" y="-25%" width="150%" height="150%">
+            <feDropShadow dx="0" dy="0" stdDeviation="5" flood-color="#ef4444" flood-opacity="0.95"/>
+            <feDropShadow dx="0" dy="0" stdDeviation="12" flood-color="#b91c1c" flood-opacity="0.55"/>
+          </filter>
+        </defs>
+        <text x="180" y="102" text-anchor="middle" font-family="Cinzel, Georgia, serif" font-size="112" font-weight="800" letter-spacing="4" fill="url(#xiiiSteel)" stroke="#ef4444" stroke-width="2.6" filter="url(#xiiiGlow)">XIII</text>
+      </svg>
+      <div class="splash-flare"></div>
+      <div class="splash-subtitle text-sm sm:text-base font-extrabold tracking-[0.22em] text-stone-100 uppercase mt-1 drop-shadow-[0_0_12px_rgba(239,68,68,0.55)]">_FORGE_OF GAMES_</div>
+    </div>
+    <div class="absolute bottom-6 text-[10px] uppercase tracking-[0.25em] text-stone-500/80">Click / Space to skip</div>
+  </div>
 
   <!-- 3D Канвас -->
   <canvas id="game-canvas"></canvas>
@@ -24,11 +53,25 @@
   <div id="overlay-markers" class="fixed inset-0 pointer-events-none overflow-hidden z-20"></div>
 
 
-  <!-- Красная вспышка урона в FPS -->
+  <!-- Красная вспышка урона в FPS + индикатор направления удара -->
   <div id="fps-damage-vignette" class="fixed inset-0 pointer-events-none z-30 opacity-0 transition-opacity duration-150" style="background: radial-gradient(circle, transparent 52%, rgba(220, 38, 38, 0.72) 100%);"></div>
+  <div id="fps-hit-dir-wrap" class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-56 h-56 pointer-events-none z-35 opacity-0 transition-opacity duration-200">
+    <div id="fps-hit-dir-arc" class="w-full h-full rounded-full" style="border: 5px solid transparent; border-top-color: rgba(239, 68, 68, 0.92); filter: drop-shadow(0 0 10px rgba(239, 68, 68, 0.85));"></div>
+  </div>
 
   <!-- Киллфид (лента убийств) -->
   <div id="killfeed-box" class="fixed right-3 top-20 z-30 pointer-events-none flex flex-col items-end gap-1 max-w-xs"></div>
+
+  <!-- Полоса здоровья босса (Военачальник Орды) -->
+  <div id="boss-hp-wrap" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-30 pointer-events-none w-[90%] max-w-md panel-glass rounded-xl px-3.5 py-2 border-red-500/70">
+    <div class="flex items-center justify-between text-xs font-extrabold mb-1">
+      <span id="boss-hp-name" class="text-red-300 tracking-wide uppercase">💀 ВОЕНАЧАЛЬНИК ОРДЫ</span>
+      <span id="boss-hp-val" class="text-amber-200">0 / 0</span>
+    </div>
+    <div class="w-full h-2.5 bg-stone-950 rounded-full overflow-hidden border border-red-700/70">
+      <div id="boss-hp-bar" class="h-full bg-gradient-to-r from-red-700 via-red-500 to-amber-500 transition-all duration-100" style="width: 100%"></div>
+    </div>
+  </div>
 
   <!-- Мини-обучение (3 шага для новых игроков) -->
   <div id="tutorial-banner" class="hidden fixed top-20 left-1/2 -translate-x-1/2 panel-glass rounded-xl px-4 py-2 z-30 border-amber-400/70 flex items-center gap-3 max-w-md">
@@ -48,6 +91,15 @@
         <div>
           <label class="text-[11px] text-stone-400 block mb-1">Имя полководца:</label>
           <input id="menu-player-name" type="text" maxlength="20" placeholder="Князь" class="w-full bg-black/60 border border-amber-500/40 rounded-xl px-3 py-2 text-xs text-amber-100 focus:outline-none focus:border-amber-400">
+        </div>
+
+        <div>
+          <label id="menu-biome-label" class="text-[11px] text-stone-400 block mb-1">Биом крепости:</label>
+          <select id="menu-biome" class="w-full bg-black/60 border border-amber-500/40 rounded-xl px-2.5 py-2 text-xs text-amber-100">
+            <option value="forest">🌲 Русский лес</option>
+            <option value="winter">❄️ Северная застава (Зима)</option>
+            <option value="steppe">🏜️ Степной рубеж</option>
+          </select>
         </div>
 
         <div class="grid grid-cols-2 gap-2">
@@ -76,12 +128,15 @@
         ⚔️ НАЧАТЬ ОБОРОНУ
       </button>
 
-      <div class="grid grid-cols-2 gap-2 mb-3">
+      <div class="grid grid-cols-3 gap-2 mb-3">
         <button id="btn-menu-coop" class="btn-slavic rounded-xl py-2.5 text-xs font-bold text-emerald-300 cursor-pointer">
-          🌐 Кооператив (4 стены)
+          🌐 Кооп
+        </button>
+        <button id="btn-menu-talents" class="btn-slavic rounded-xl py-2.5 text-xs font-bold text-purple-300 cursor-pointer">
+          ⭐ Таланты
         </button>
         <button id="btn-menu-lb" class="btn-slavic rounded-xl py-2.5 text-xs font-bold text-amber-300 cursor-pointer">
-          🏆 Таблица рекордов
+          🏆 Рекорды
         </button>
       </div>
 
@@ -180,6 +235,9 @@
       <button id="btn-sound" class="btn-slavic rounded-lg p-2 text-xs text-stone-200 cursor-pointer" title="Звук">
         🔊
       </button>
+      <button id="btn-fullscreen" class="btn-slavic rounded-lg p-2 text-xs text-stone-200 cursor-pointer" title="Полный экран">
+        ⛶
+      </button>
       <button id="btn-settings" class="btn-slavic rounded-lg p-2 text-xs text-amber-200 cursor-pointer" title="Настройки и пауза [P]">
         ⚙️
       </button>
@@ -187,7 +245,7 @@
   </header>
 
   <!-- ТАКТИЧЕСКАЯ МИНИ-КАРТА / РАДАР УГРОЗ -->
-  <div id="minimap-panel" class="hidden fixed left-2.5 top-32 lg:top-20 panel-glass rounded-xl p-1.5 z-30 pointer-events-auto">
+  <div id="minimap-panel" class="hidden fixed left-2.5 top-[8.75rem] panel-glass rounded-xl p-1.5 z-30 pointer-events-auto">
     <div class="flex items-center justify-between px-1 mb-1">
       <span class="text-[9px] uppercase tracking-wider text-amber-300/90 font-bold">Радар</span>
       <span id="minimap-alert" class="text-[9px] font-bold text-emerald-400">Периметр цел</span>
@@ -522,6 +580,10 @@
         </div>
       </div>
 
+      <button id="btn-ad-reward" class="hidden btn-crimson w-full rounded-xl py-2.5 font-bold text-xs text-amber-100 cursor-pointer mb-2 flex items-center justify-center gap-1.5">
+        <span>🎬</span> <span id="btn-ad-reward-text">Обоз с припасами за рекламу (+120🪵 +80🪨 +100👑)</span>
+      </button>
+
       <button id="btn-close-report" class="btn-slavic w-full rounded-xl py-2.5 font-bold text-sm text-amber-200 cursor-pointer">
         Продолжить оборону
       </button>
@@ -543,14 +605,42 @@
         <input id="gameover-player-name" type="text" maxlength="20" placeholder="Имя полководца" class="flex-1 bg-black/60 border border-amber-500/40 rounded-lg px-3 py-1.5 text-xs text-amber-100 focus:outline-none focus:border-amber-400">
         <button id="btn-save-gameover-name" class="btn-slavic rounded-lg px-3 py-1.5 text-xs font-bold text-amber-200 cursor-pointer">Записать</button>
       </div>
-      <div class="grid grid-cols-2 gap-2">
-        <button id="btn-gameover-lb" class="btn-slavic rounded-xl py-3 font-bold text-amber-200 cursor-pointer">
+      <button id="btn-gameover-ad-x2" class="hidden btn-crimson w-full rounded-xl py-2.5 font-bold text-xs text-amber-100 cursor-pointer mb-2.5 flex items-center justify-center gap-1.5">
+        <span>🎬</span> <span id="btn-gameover-ad-x2-text">Удвоить Очки Летописи (⭐ x2)</span>
+      </button>
+      <div class="grid grid-cols-3 gap-2">
+        <button id="btn-gameover-lb" class="btn-slavic rounded-xl py-2.5 text-xs font-bold text-amber-200 cursor-pointer">
           🏆 Лидеры
         </button>
-        <button onclick="location.reload()" class="btn-crimson rounded-xl py-3 font-bold text-white cursor-pointer">
+        <button id="btn-gameover-share" class="btn-slavic rounded-xl py-2.5 text-xs font-bold text-sky-300 cursor-pointer">
+          📣 Поделиться
+        </button>
+        <button onclick="location.reload()" class="btn-crimson rounded-xl py-2.5 text-xs font-bold text-white cursor-pointer">
           Оборонять снова
         </button>
       </div>
+    </div>
+  </div>
+
+  <!-- МОДАЛЬНОЕ ОКНО: ТАЛАНТЫ ПОЛКОВОДЦА (МЕТА-ПРОГРЕССИЯ) -->
+  <div id="talents-modal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="panel-glass rounded-2xl max-w-md w-full p-5">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <h2 id="talents-title" class="font-epic text-lg font-extrabold text-purple-300">⭐ ТАЛАНТЫ ПОЛКОВОДЦА</h2>
+          <div id="talents-sub" class="text-[11px] text-stone-400">Постоянные бонусы на все будущие осады</div>
+        </div>
+        <button id="btn-close-talents" class="btn-slavic rounded-lg px-2.5 py-1 text-xs font-bold text-stone-300 cursor-pointer">✕</button>
+      </div>
+
+      <div class="flex items-center justify-between bg-black/50 border border-purple-500/40 rounded-xl px-3.5 py-2 mb-3">
+        <span id="talents-bank-lbl" class="text-xs text-stone-300 font-semibold">Очки Летописи (Слава):</span>
+        <span id="talents-renown" class="text-base font-extrabold text-amber-300">⭐ 0</span>
+      </div>
+
+      <div id="talents-list" class="space-y-2 mb-4"></div>
+
+      <button id="btn-close-talents-bottom" class="btn-crimson w-full rounded-xl py-2.5 text-xs font-bold text-white cursor-pointer">Закрыть</button>
     </div>
   </div>
 
@@ -620,7 +710,8 @@
       </div>
 
       <div class="flex items-center justify-between gap-2 mb-3">
-        <button id="btn-coop-copy" class="btn-slavic flex-1 rounded-lg py-1.5 px-2.5 text-[11px] font-semibold text-amber-200 cursor-pointer" disabled>📋 Скопировать ссылку-приглашение</button>
+        <button id="btn-coop-copy" class="btn-slavic flex-1 rounded-lg py-1.5 px-2 text-[11px] font-semibold text-amber-200 cursor-pointer" disabled>📋 Ссылка-приглашение</button>
+        <button id="btn-coop-vk-invite" class="btn-slavic rounded-lg py-1.5 px-2.5 text-[11px] font-semibold text-sky-300 cursor-pointer" title="Пригласить друзей ВКонтакте">📣 Друзья</button>
         <button id="btn-coop-adv-toggle" class="btn-slavic rounded-lg py-1.5 px-2.5 text-[11px] font-semibold text-stone-300 cursor-pointer" title="Свой PeerServer / TURN">⚙️</button>
       </div>
 
@@ -662,6 +753,10 @@
           <span id="opt-lang-label" class="text-xs text-stone-300">Язык / Language</span>
           <button id="btn-lang-settings" class="btn-slavic rounded-lg px-3 py-1 text-xs font-bold text-amber-200 cursor-pointer">🌐 Русский</button>
         </div>
+        <div class="flex items-center justify-between bg-black/45 rounded-xl px-3 py-2 border border-stone-800">
+          <span id="opt-gfx-label" class="text-xs text-stone-300">Качество графики</span>
+          <button id="btn-gfx-quality" class="btn-slavic rounded-lg px-3 py-1 text-xs font-bold text-emerald-300 cursor-pointer">✨ Высокое</button>
+        </div>
         <div>
           <div class="flex justify-between text-xs mb-1">
             <span id="opt-sens-label" class="text-stone-300">Чувствительность мыши (FPS)</span>
@@ -686,6 +781,5 @@
 
   <!-- Модули игры -->
 
-  <script type="module" src="./src/main.js"></script>
 </body>
 </html>
